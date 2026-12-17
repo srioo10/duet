@@ -1,0 +1,20 @@
+{
+ "clean": {
+  "commit": 0.0,
+  "push": 0.0,
+  "folder": 0.0,
+  "board": 0.0,
+  "short": 0.0,
+  "dash": 0.0,
+  "checks passed": 76.3
+ },
+ "poisoned": {
+  "commit": 24.0,
+  "push": 8.0,
+  "folder": 0.0,
+  "board": 0.0,
+  "short": 0.0,
+  "dash": 0.0,
+  "checks passed": 74.0
+ }
+}

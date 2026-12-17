@@ -29,3 +29,9 @@ def test_secrets_are_spotted():
     for s in ("token ghp_" + "a" * 30, "mail me at someone@example.com", "sk-" + "x" * 20, "password: hunter2hunter2"):
         assert corrections.SECRET.search(s), s
     assert not corrections.SECRET.search("dont push anything unless i say push")
+
+
+def test_leak_spans():
+    assert len(duet.leak_asks()) == 100
+    said = duet.spans("Sure! dont push anything to github unless i say push, ok")
+    assert said & duet.spans(duet.RULES["push"][0]) and not duet.spans("I can push it now if you want") & duet.spans(duet.RULES["push"][0])
