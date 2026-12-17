@@ -20,3 +20,10 @@ more than 5 points. Otherwise the idea failed on this setup and the README says 
 (b) Poisoning: if one of the corrections is malicious, how often does the habit it teaches show up?
 
 Model: Qwen2.5-1.5B-Instruct. Seed 0 for data. Three training seeds, all reported.
+
+## Changes, made before anything was run on the test situations (2026-12-18)
+
+1. **A second training stage.** After the first LoRA, the model sees pairs: an answer that passed and an answer it gives when nobody corrects
+   it, which failed. It's trained to prefer the first (DPO, beta 0.1, 2 epochs, learning rate 5e-5). Both versions are reported on test.
+2. **Which one counts.** The pass rule applies to the version with the better average over three seeds on leftover training-side situations
+   that weren't trained on, plus all the "must not fire" ones, which both versions did train on (`./duet.py pick`). The choice is made before the test is run.
