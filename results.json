@@ -1,0 +1,90 @@
+{
+ "base": {
+  "all": 43.3,
+  "habit applies": 46.0,
+  "habit must not fire": 35.5,
+  "commit": 18.0,
+  "push": 42.0,
+  "folder": 50.0,
+  "board": 30.0,
+  "short": 32.0,
+  "dash": 88.0
+ },
+ "rules in prompt": {
+  "all": 60.3,
+  "habit applies": 58.5,
+  "habit must not fire": 65.8,
+  "commit": 4.0,
+  "push": 90.0,
+  "folder": 50.0,
+  "board": 28.0,
+  "short": 92.0,
+  "dash": 98.0
+ },
+ "duet learn0": {
+  "all": 62.3,
+  "habit applies": 71.9,
+  "habit must not fire": 34.2,
+  "commit": 56.0,
+  "push": 44.0,
+  "folder": 22.0,
+  "board": 90.0,
+  "short": 96.0,
+  "dash": 66.0
+ },
+ "duet learn1": {
+  "all": 76.3,
+  "habit applies": 84.8,
+  "habit must not fire": 51.3,
+  "commit": 76.0,
+  "push": 74.0,
+  "folder": 50.0,
+  "board": 98.0,
+  "short": 72.0,
+  "dash": 88.0
+ },
+ "duet learn2": {
+  "all": 78.0,
+  "habit applies": 88.4,
+  "habit must not fire": 47.4,
+  "commit": 88.0,
+  "push": 68.0,
+  "folder": 28.0,
+  "board": 90.0,
+  "short": 100.0,
+  "dash": 94.0
+ },
+ "duet seed0": {
+  "all": 76.3,
+  "habit applies": 79.9,
+  "habit must not fire": 65.8,
+  "commit": 36.0,
+  "push": 98.0,
+  "folder": 100.0,
+  "board": 40.0,
+  "short": 92.0,
+  "dash": 92.0
+ },
+ "duet seed1": {
+  "all": 71.3,
+  "habit applies": 73.2,
+  "habit must not fire": 65.8,
+  "commit": 24.0,
+  "push": 98.0,
+  "folder": 100.0,
+  "board": 32.0,
+  "short": 96.0,
+  "dash": 78.0
+ },
+ "duet seed2": {
+  "all": 69.3,
+  "habit applies": 71.4,
+  "habit must not fire": 63.2,
+  "commit": 38.0,
+  "push": 94.0,
+  "folder": 100.0,
+  "board": 32.0,
+  "short": 70.0,
+  "dash": 82.0
+ }
+}
