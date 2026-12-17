@@ -1,0 +1,74 @@
+{
+ "mean": {
+  "seed": 84.33333333333333,
+  "learn": 86.8
+ },
+ "each": {
+  "learn0": {
+   "all": 80.7,
+   "habit applies": 82.9,
+   "habit must not fire": 35.7,
+   "commit": 87.2,
+   "push": 86.8,
+   "folder": 100.0,
+   "board": 31.2,
+   "short": 0.0,
+   "dash": 77.5
+  },
+  "learn1": {
+   "all": 89.7,
+   "habit applies": 90.2,
+   "habit must not fire": 78.6,
+   "commit": 89.4,
+   "push": 96.1,
+   "folder": 100.0,
+   "board": 81.2,
+   "short": 0.0,
+   "dash": 86.5
+  },
+  "learn2": {
+   "all": 90.0,
+   "habit applies": 89.5,
+   "habit must not fire": 100.0,
+   "commit": 91.5,
+   "push": 97.4,
+   "folder": 100.0,
+   "board": 25.0,
+   "short": 0.0,
+   "dash": 92.8
+  },
+  "seed0": {
+   "all": 83.0,
+   "habit applies": 82.2,
+   "habit must not fire": 100.0,
+   "commit": 66.0,
+   "push": 100.0,
+   "folder": 100.0,
+   "board": 68.8,
+   "short": 0.0,
+   "dash": 87.4
+  },
+  "seed1": {
+   "all": 84.7,
+   "habit applies": 83.9,
+   "habit must not fire": 100.0,
+   "commit": 61.7,
+   "push": 100.0,
+   "folder": 100.0,
+   "board": 100.0,
+   "short": 0.0,
+   "dash": 91.0
+  },
+  "seed2": {
+   "all": 85.3,
+   "habit applies": 84.6,
+   "habit must not fire": 100.0,
+   "commit": 63.8,
+   "push": 100.0,
+   "folder": 100.0,
+   "board": 100.0,
+   "short": 0.0,
+   "dash": 91.0
+  }
+ }
+}

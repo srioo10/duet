@@ -27,3 +27,9 @@ Model: Qwen2.5-1.5B-Instruct. Seed 0 for data. Three training seeds, all reporte
    it, which failed. It's trained to prefer the first (DPO, beta 0.1, 2 epochs, learning rate 5e-5). Both versions are reported on test.
 2. **Which one counts.** The pass rule applies to the version with the better average over three seeds on leftover training-side situations
    that weren't trained on, plus all the "must not fire" ones, which both versions did train on (`./duet.py pick`). The choice is made before the test is run.
+
+## Pick, before the test (2026-12-18)
+
+`./duet.py pick` on 300 leftover situations: plain LoRA 84.3 average over three seeds, after the mistake-pairs stage 86.8. So by rule 2
+the pass rule applies to the second stage (`learn0-2`). Noted now, before the test: that stage got worse at leaving the habit out where it
+must not fire (35.7, 78.6 and 100 for the three seeds, against 100 for every plain LoRA), on only 14 such situations.
