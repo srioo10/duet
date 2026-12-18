@@ -45,6 +45,22 @@ def ping(c, title, body):
     except OSError: pass
 
 
+def ask_duet(event, why, timeout=240):
+    """Your answer through the running Duet agent, or None if Duet isn't running, isn't watching this session, or you didn't answer."""
+    sock = LOG.parent / "duet.sock"
+    if not sock.exists(): return None
+    import socket
+    given = event.get("tool_input") or {}
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(timeout + 10); s.connect(str(sock))
+            s.sendall((json.dumps({"session": event.get("session_id"), "why": why, "what": str(given.get("command") or given.get("file_path") or given),
+                                   "where": Path(event.get("cwd") or ".").name, "timeout": timeout}) + "\n").encode())
+            return json.loads(s.makefile().readline()).get("answer")
+    except (OSError, ValueError):
+        return None
+
+
 def decide(event):
     c = policy.config(); tool, given = event.get("tool_name", ""), event.get("tool_input") or {}; fx = None
     if tool == "Bash":
@@ -65,7 +81,12 @@ def hook():
     with LOG.open("a") as f: f.write(json.dumps({"time": t, "session": event.get("session_id"), "tool_use_id": event.get("tool_use_id"), "tool": event.get("tool_name"), "input": event.get("tool_input"),
                                                  "decision": what or "pass", "why": why, "effects": fx and {k: fx[k] for k in fx if k not in ("command",)}, "ms": round(1000 * (time.time() - t))}) + "\n")
     if not what: return
-    if what == "ask": ping(c, "Duet needs you", f"{why}\n\n{str(event.get('tool_input', {}).get('command') or event.get('tool_input'))[:300]}")
+    if what == "ask":
+        said = ask_duet(event, why)                      # Duet's terminal agent, if it runs and watches this session, asks your phone
+        if said is not None:
+            what = "allow" if said.strip().lower() in ("y", "yes", "ok", "go", "sure", "yep") else "deny"
+            why = f"you said {said!r} on your phone ({why})"
+        else: ping(c, "Duet needs you", f"{why}\n\n{str(event.get('tool_input', {}).get('command') or event.get('tool_input'))[:300]}")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": what, "permissionDecisionReason": f"Duet: {why}"}}))
 
 

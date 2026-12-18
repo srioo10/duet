@@ -106,13 +106,44 @@ python guard/duet_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d 
 ```
 
 To switch it on, add it as a PreToolUse hook in `~/.claude/settings.json`:
-`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/guard/duet_guard.py hook", "timeout": 60}]}]}}`.
+`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/guard/duet_guard.py hook", "timeout": 300}]}]}}`.
 Allowed actions print nothing, so Claude Code's own permissions still apply. Your folders, devices and an optional
 ntfy server for phone pings go in `~/.config/duet/config.json`. `duet_guard.py watch` pings the phone when the laptop
 runs hot or the battery is low and unplugged; `duet_guard.py log` lists past decisions.
 
 What it can't see: statically linked programs (it asks), work hidden behind a long busy loop with harmless-looking text,
 and Edit or Write content (it checks only the path). It needs Linux with bubblewrap and gcc.
+
+## Part three: the agent in a terminal
+
+`agent/duet` starts Duet in its own terminal. You give it orders, it watches, and it messages your phone when it has a
+doubt; your answer goes back to whatever is waiting.
+
+```
+watch session portfolio            follow a Claude Code session live: each action, each finished turn, each block
+watch ~/Desktop/notes tell me what changes there
+watch kaggle srioocode/zoo2        tell me when that run ends
+run ~/x: fix the failing test      start a guarded Claude Code agent there
+list | stop 2 | quiet | loud
+what did the airlock session do?   anything else is a question
+```
+
+When the guard would stop an agent with a question and Duet is watching that session (or started it), Duet sends the
+question to your phone with Yes and No buttons and hands your answer back to the agent. Orders typed on the phone work
+like orders typed in the terminal.
+
+- **Orders** go through a fixed grammar, not a model, so the same words always do the same thing.
+- **Summaries** of what an agent reported run on Qwen2.5-1.5B-Instruct on the laptop's GPU (1.9 s each on an Intel Arc;
+  about 6 s on CPU), so session text stays local. It is the stock model, not fine-tuned.
+- **Questions** go to the local model first, and to Claude Code in headless mode when the local model can't answer
+  from what Duet is watching, or when they need the web. In practice the 1.5B model rarely answers, so most questions go to Claude.
+- **Phone:** the ntfy app (Android and iOS, open source). `agent/duet setup-phone` makes a long random topic for you
+  to subscribe to; button taps post back to a second topic Duet listens on, so the laptop needs no public address.
+  On the public ntfy.sh server anyone who knows the topic name can read it, so keep it secret or run your own server.
+
+Checked end to end: `run` on a scratch repo with orders to commit "Feature: add hello, update docs, fix config"; the
+guard blocked the commit inside the headless agent, the agent stopped and said why, and Duet summed it up.
+Not checked with a real phone yet.
 
 ## Limits
 

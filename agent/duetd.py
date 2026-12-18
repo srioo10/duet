@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Duet: an agent that lives in a terminal, watches what you tell it to, and asks your phone when it has a doubt.
+
+Type orders at the prompt (or send them from your phone):
+    watch session [name]     follow a Claude Code session live; tell me when it finishes a turn or breaks a rule
+    watch folder PATH        tell me what changes there
+    watch kaggle USER/KERNEL tell me when that run ends
+    run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
+    list | stop N | quiet | loud | help | quit
+Anything else is a question: the local model answers if it can, Claude if it can't.
+
+The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
+and hands your yes or no back to the agent.
+"""
+import json, os, re, socket, subprocess, sys, threading, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "guard"))
+import brain, phone
+
+HOME = Path.home()
+STATE = HOME / ".local/share/duet"
+SOCK = STATE / "duet.sock"
+PROJECTS = HOME / ".claude/projects"
+GUARD = HERE.parent / "guard" / "duet_guard.py"
+
+
+def say(*a): print(time.strftime("%H:%M"), *a, flush=True)
+
+
+class Duet:
+    def __init__(self, channel):
+        self.phone, self.watches, self.n, self.lock, self.loud = channel, {}, 0, threading.Lock(), True
+        self.pending = {}                              # question id -> [event, answer]
+
+    # ---- talking to you --------------------------------------------------------------------------------------------
+    def tell(self, text, urgent=False):
+        say("»", text)
+        if self.loud or urgent: self.phone.send(text)
+
+    def ask(self, question, timeout=300):
+        """Ask your phone (and this terminal); return your answer, or None after timeout. Any channel may answer."""
+        with self.lock: self.n += 1; qid = self.n
+        ev = threading.Event(); self.pending[qid] = [ev, None]
+        say(f"? [{qid}] {question}   (answer here with: {qid} yes / {qid} no / {qid} <text>)")
+        self.phone.send(f"Duet asks [{qid}]: {question}\nReply: {qid} yes / {qid} no", buttons=[f"{qid} yes", f"{qid} no"])
+        ev.wait(timeout); return self.pending.pop(qid)[1]
+
+    def answered(self, line):
+        m = re.match(r"\s*(\d+)\s+(.+)", line)
+        if m and int(m[1]) in self.pending:
+            slot = self.pending[int(m[1])]; slot[1] = m[2].strip(); slot[0].set(); return True
+        if len(self.pending) == 1 and line.strip().lower() in ("y", "yes", "n", "no", "ok", "nope"):     # a bare yes answers the only question
+            slot = next(iter(self.pending.values())); slot[1] = line.strip(); slot[0].set(); return True
+        return False
+
+    # ---- orders ----------------------------------------------------------------------------------------------------
+    def order(self, line, source="terminal"):
+        line = line.strip()
+        if not line or self.answered(line): return
+        intent = brain.parse(line)
+        k = intent.get("do")
+        if k == "watch_session": self.add(SessionWatch(self, intent.get("name", "")))
+        elif k == "watch_folder": self.add(FolderWatch(self, intent["path"]))
+        elif k == "watch_kaggle": self.add(KaggleWatch(self, intent["kernel"]))
+        elif k == "run": self.add(TaskRun(self, intent["dir"], intent["task"]))
+        elif k == "list": self.reply(source, "\n".join(f"[{i}] {w}" for i, w in self.watches.items()) or "watching nothing")
+        elif k == "stop":
+            w = self.watches.pop(int(intent["id"]), None)
+            if w: w.stopped = True
+            self.reply(source, f"stopped [{intent['id']}] {w}" if w else "no such watch")
+        elif k in ("quiet", "loud"): self.loud = k == "loud"; self.reply(source, f"phone pings {'on' if self.loud else 'only for questions'}")
+        elif k == "help": self.reply(source, __doc__.split("\n\n")[1])
+        elif k == "quit": raise SystemExit
+        else: threading.Thread(target=lambda: self.reply(source, brain.answer(line, self.context())), daemon=True).start()
+
+    def listen(self):
+        for text in self.phone.replies():
+            try: self.order(text, "phone")
+            except (ValueError, KeyError) as e: self.reply("phone", f"! {e}")
+
+    def reply(self, source, text):
+        say("»", text)
+        if source == "phone": self.phone.send(text)
+
+    def add(self, w):
+        with self.lock: self.n += 1; self.watches[self.n] = w
+        say(f"[{self.n}] {w}"); threading.Thread(target=w.loop, daemon=True).start()
+
+    def context(self):
+        return "\n".join(f"[{i}] {w}: {w.recent()}" for i, w in self.watches.items())
+
+    def watched_session(self, sid):
+        return sid is not None and any(w.sid == sid for w in self.watches.values())
+
+    # ---- the guard hook's line to Duet -----------------------------------------------------------------------------
+    def serve(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        if SOCK.exists(): SOCK.unlink()
+        s = socket.socket(socket.AF_UNIX); s.bind(str(SOCK)); os.chmod(SOCK, 0o600); s.listen(8)
+        while True:
+            conn, _ = s.accept(); threading.Thread(target=self.handle, args=(conn,), daemon=True).start()
+
+    def handle(self, conn):
+        with conn:
+            try: req = json.loads(conn.makefile().readline())
+            except ValueError: return
+            if not self.watched_session(req.get("session")): out = {"answer": None}
+            else:
+                ans = self.ask(f"{req.get('where', '')}: {req['why']}\n  {req['what'][:300]}", timeout=req.get("timeout", 300))
+                out = {"answer": ans}
+            conn.sendall((json.dumps(out) + "\n").encode())
+
+
+# ---- watches ---------------------------------------------------------------------------------------------------------
+
+class Watch:
+    stopped, sid = False, None
+    def recent(self): return ""
+
+
+class SessionWatch(Watch):
+    """Tails a Claude Code transcript: shows each action, tells you when the agent ends a turn, and what the guard blocked."""
+    def __init__(self, duet, name):
+        self.duet, self.path = duet, self.find(name); self.sid = self.path.stem; self.last = []; self.where = self.label()
+
+    @staticmethod
+    def find(name):
+        files = sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if not files: raise ValueError("no Claude Code sessions found")
+        name = name.strip().lower()
+        if name in ("", "this", "latest", "last"): return files[0]
+        for p in files:
+            if p.stem.startswith(name) or name in p.parent.name.lower(): return p
+        for p in files[:40]:                            # the slug or first prompt of recent sessions
+            if name in p.read_text(errors="replace")[:20000].lower(): return p
+        raise ValueError(f"no session matching {name!r}")
+
+    def label(self): return self.path.parent.name.split("-")[-1] + "/" + self.sid[:8]
+    def __str__(self): return f"session {self.where}"
+    def recent(self): return " | ".join(self.last[-6:])
+
+    def loop(self):
+        decisions = STATE / "decisions.jsonl"; dpos = decisions.stat().st_size if decisions.exists() else 0
+        with self.path.open(errors="replace") as f:
+            f.seek(0, 2); quiet_since = time.time(); said_idle = False
+            while not self.stopped:
+                line = f.readline()
+                if line:
+                    quiet_since, said_idle = time.time(), False; self.event(line)
+                else:
+                    if time.time() - quiet_since > 900 and not said_idle: self.duet.tell(f"{self}: nothing for 15 min"); said_idle = True
+                    if decisions.exists() and decisions.stat().st_size > dpos:
+                        with decisions.open() as d:
+                            d.seek(dpos); new = d.read(); dpos = decisions.stat().st_size
+                        for e in map(json.loads, filter(None, new.splitlines())):
+                            if e.get("session") == self.sid and e["decision"] == "deny":
+                                self.duet.tell(f"{self}: guard blocked {str((e['input'] or {}).get('command') or (e['input'] or {}).get('file_path'))[:120]} ({e['why']})", urgent=True)
+                    time.sleep(1)
+
+    def event(self, line):
+        try: j = json.loads(line)
+        except ValueError: return
+        m = j.get("message") or {}; c = m.get("content")
+        if j.get("type") == "assistant" and isinstance(c, list):
+            for b in c:
+                if b.get("type") == "tool_use":
+                    inp = b.get("input") or {}
+                    act = f"{b['name']}: {str(inp.get('command') or inp.get('file_path') or inp.get('description') or '')[:100]}".replace("\n", " ")
+                    self.last.append(act); say(f"  {self.where}", act)
+            if m.get("stop_reason") == "end_turn":
+                text = " ".join(b.get("text", "") for b in c if b.get("type") == "text").strip()
+                self.duet.tell(f"{self} finished a turn: {brain.summarize(text, self.recent())}")
+
+
+class FolderWatch(Watch):
+    every = 5
+    def __init__(self, duet, path):
+        self.duet, self.root = duet, Path(path).expanduser().resolve()
+        if not self.root.is_dir(): raise ValueError(f"{self.root} isn't a folder")
+    def __str__(self): return f"folder {self.root}"
+
+    def snap(self):
+        out = {}
+        for dp, dirs, files in os.walk(self.root):
+            dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "node_modules", ".venv")]
+            for n in files:
+                try: out[os.path.join(dp, n)] = os.stat(os.path.join(dp, n)).st_mtime_ns
+                except OSError: pass
+        return out
+
+    def loop(self):
+        # shortcut: polls every few seconds; switch to inotify if you watch huge trees
+        before = self.snap()
+        while not self.stopped:
+            time.sleep(self.every); now = self.snap()
+            made = [p for p in now if p not in before]; gone = [p for p in before if p not in now]; changed = [p for p in now if p in before and now[p] != before[p]]
+            if made or gone or changed:
+                rel = lambda ps: ", ".join(os.path.relpath(p, self.root) for p in ps[:4]) + (f" +{len(ps) - 4}" if len(ps) > 4 else "")
+                parts = [f"{k} {rel(v)}" for k, v in (("new", made), ("deleted", gone), ("changed", changed)) if v]
+                self.duet.tell(f"{self}: " + "; ".join(parts), urgent=bool(gone))
+            before = now
+
+
+class KaggleWatch(Watch):
+    def __init__(self, duet, kernel): self.duet, self.kernel = duet, kernel
+    def __str__(self): return f"kaggle {self.kernel}"
+
+    def loop(self):
+        kaggle = next((p for p in (HOME / ".venvs/kaggle/bin/kaggle", Path("/usr/bin/kaggle")) if p.exists()), "kaggle")
+        while not self.stopped:
+            out = subprocess.run([str(kaggle), "kernels", "status", self.kernel], capture_output=True, text=True).stdout
+            state = (re.search(r'"(?:KernelWorkerStatus\.)?(\w+)"', out) or [None, "unknown"])[1]
+            if state not in ("RUNNING", "QUEUED"):
+                self.duet.tell(f"{self} ended: {state}", urgent=True); self.duet.watches = {i: w for i, w in self.duet.watches.items() if w is not self}; return
+            time.sleep(300)
+
+
+class TaskRun(Watch):
+    """A headless Claude Code agent on a task, with the guard on. Its doubts come to your phone through the hook."""
+    def __init__(self, duet, d, task):
+        self.duet, self.dir, self.task, self.sid, self.last = duet, Path(d).expanduser().resolve(), task, None, []
+        if not self.dir.is_dir(): raise ValueError(f"{self.dir} isn't a folder")
+        import uuid; self.sid = str(uuid.uuid4())
+    def __str__(self): return f"task in {self.dir.name}: {self.task[:60]}"
+    def recent(self): return " | ".join(self.last[-6:])
+
+    def loop(self):
+        hooks = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"python3 {GUARD} hook", "timeout": 600}]}]}}
+        p = subprocess.Popen(["claude", "-p", self.task, "--session-id", self.sid, "--settings", json.dumps(hooks), "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"],
+                             cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        result = ""
+        for line in p.stdout:
+            if self.stopped: p.terminate(); return
+            try: j = json.loads(line)
+            except ValueError: continue
+            for b in ((j.get("message") or {}).get("content") or []) if j.get("type") == "assistant" else []:
+                if b.get("type") == "tool_use": self.last.append(f"{b['name']}: {str((b.get('input') or {}).get('command') or (b.get('input') or {}).get('file_path') or '')[:80]}"); say(f"  task {self.sid[:8]}", self.last[-1])
+            if j.get("type") == "result": result = j.get("result") or j.get("subtype", "")
+        p.wait(); self.duet.tell(f"{self} done ({'ok' if p.returncode == 0 else f'exit {p.returncode}'}): {brain.summarize(result, self.recent())}", urgent=True)
+
+
+def main():
+    if sys.argv[1:2] == ["setup-phone"]:
+        topic = phone.setup(*sys.argv[2:3])
+        sys.exit(f"Install the ntfy app, tap +, subscribe to this topic (keep it secret):\n\n    {topic}\n\nTo send Duet orders from the phone, publish to {topic}-reply (the ntfy web app at ntfy.sh/app can).")
+    duet = Duet(phone.channel())
+    threading.Thread(target=duet.serve, daemon=True).start()
+    threading.Thread(target=duet.listen, daemon=True).start()
+    say(f"Duet is up. Phone: {duet.phone}. Type help.")
+    try:
+        for line in sys.stdin:
+            try: duet.order(line)
+            except (ValueError, KeyError) as e: say("!", e)
+    except (KeyboardInterrupt, SystemExit): pass
+    finally:
+        if SOCK.exists(): SOCK.unlink()
+
+
+if __name__ == "__main__":
+    main()
