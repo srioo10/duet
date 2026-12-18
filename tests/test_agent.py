@@ -26,6 +26,7 @@ def test_orders_mean_one_thing():
     assert brain.parse("watch kaggle srioocode/small-lora-zoo2") == {"do": "watch_kaggle", "kernel": "srioocode/small-lora-zoo2"}
     assert brain.parse("run ~/x: fix the failing test") == {"do": "run", "dir": "~/x", "task": "fix the failing test"}
     assert brain.parse("stop 3") == {"do": "stop", "id": "3"} and brain.parse("quit")["do"] == "quit"
+    assert brain.parse("Whats going on")["do"] == "list" and brain.parse("Hi")["do"] == "list" and brain.parse("Watch this session")["do"] == "watch_session"
     assert brain.parse("what's the latest news on llm jailbreaks")["do"] == "question"
 
 
@@ -75,3 +76,14 @@ def test_folder_watch(tmp_path):
         time.sleep(0.1)
     w.stopped = True
     assert "new b.txt" in p.sent[0] and "deleted a.txt" in p.sent[0]
+
+
+def test_slash_is_exact_and_plain_words_confirm_before_running(monkeypatch):
+    monkeypatch.setattr(brain, "local", lambda p, n=80: '{"do":"run","dir":"/tmp","task":"rm the logs"}')
+    assert brain.understand("/stop 3") == {"do": "stop", "id": "3"}
+    assert brain.understand("clean up the logs in tmp")["do"] == "run"
+    d, p = make("no"); d.order("clean up the logs in tmp", "phone")
+    for _ in range(30):
+        if len(p.sent) > 1: break
+        time.sleep(0.1)
+    assert "Start an agent in /tmp" in p.sent[0] and not d.watches and "not starting" in p.sent[1]

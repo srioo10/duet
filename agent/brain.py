@@ -1,8 +1,9 @@
-"""Duet's brain. Orders are parsed by a fixed grammar, so they always mean the same thing. Summaries of what an agent did
+"""Duet's brain. Commands starting with / go through a fixed grammar, so they always mean the same thing; plain words go
+through the grammar, then the local model, then Claude, and an action that starts an agent is confirmed with you first. Summaries of what an agent did
 run on a small local model (they stay on the laptop). Questions go to the local model first; anything it can't answer
 from what Duet is watching, and anything about the web, goes to Claude Code in headless mode.
 """
-import os, re, subprocess, threading
+import json, os, re, subprocess, threading
 from pathlib import Path
 
 LOCAL = os.environ.get("DUET_LOCAL_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")      # runs on the GPU when torch sees one (Intel XPU or CUDA), else the CPU
@@ -12,7 +13,7 @@ ORDERS = [
     (r"(?:watch|keep an eye on)\s+(?:the\s+)?kaggle\s+(?:run\s+|kernel\s+)?(?P<kernel>[\w.-]+/[\w.-]+)", "watch_kaggle"),
     (r"(?:watch|keep an eye on)\s+(?:the\s+)?(?:folder|dir|directory)?\s*(?P<path>[~/.][^\s]*)", "watch_folder"),
     (r"run\s+(?:in\s+)?(?P<dir>[~/.][^\s:]*)\s*:\s*(?P<task>.+)", "run"),
-    (r"(?:list|ls|status|what are you watching)\??", "list"),
+    (r"(?:list|ls|status|what are you watching|what'?s (?:going on|up|happening)|hi|hey|hello|you there)[?!. ]*", "list"),
     (r"stop\s+(?:\[)?(?P<id>\d+)(?:\])?", "stop"),
     (r"(quiet|loud|help|quit|exit)", None),
 ]
@@ -27,6 +28,48 @@ def parse(line):
             word = (kind or m[1].lower()).replace("exit", "quit")
             return {"do": word, **d}
     return {"do": "question"}
+
+
+KINDS = {"watch_session": ["name"], "watch_folder": ["path"], "watch_kaggle": ["kernel"], "run": ["dir", "task"], "list": [], "stop": ["id"], "question": []}
+INTENT_PROMPT = """Turn the user's message to their assistant Duet into one JSON object, nothing else.
+Actions:
+{"do":"watch_session","name":"<project or session words, or this>"}   follow a Claude Code session
+{"do":"watch_folder","path":"<path>"}                                  watch a folder for changes
+{"do":"watch_kaggle","kernel":"<user/kernel>"}                         say when a Kaggle run ends
+{"do":"run","dir":"<path>","task":"<what to do>"}                      start a coding agent on a task
+{"do":"list"}                                                          status, what is going on
+{"do":"stop","id":"<number>"}                                          stop watch number N
+{"do":"question"}                                                      anything else
+Examples:
+keep an eye on what claude is doing in airlock -> {"do":"watch_session","name":"airlock"}
+tell me when my kaggle job srioocode/zoo2 is done -> {"do":"watch_kaggle","kernel":"srioocode/zoo2"}
+any changes in ~/Desktop/notes let me know -> {"do":"watch_folder","path":"~/Desktop/notes"}
+go to ~/x and make the tests pass -> {"do":"run","dir":"~/x","task":"make the tests pass"}
+how is everything -> {"do":"list"}
+drop the second one -> {"do":"stop","id":"2"}
+what is new in ai security this week -> {"do":"question"}
+Message: """
+
+
+def understand(line):
+    """'/' means an exact command. Anything else is plain words: the grammar first, then the local model, then Claude."""
+    s = line.strip()
+    if s.startswith("/"): return parse(s[1:])
+    got = parse(s)
+    if got["do"] != "question": return got
+    for ask in (lambda: local(INTENT_PROMPT + s, 60), lambda: claude_raw(INTENT_PROMPT + s)):
+        raw = ask() or ""
+        m = re.search(r"\{.*?\}", raw, re.S)
+        try: d = json.loads(m[0]) if m else None
+        except ValueError: d = None
+        if d and d.get("do") in KINDS and all(str(d.get(k, "")).strip() for k in KINDS[d["do"]]):
+            return {k: str(v).strip() for k, v in d.items()}
+    return {"do": "question"}
+
+
+def claude_raw(prompt):
+    try: return subprocess.run(["claude", "-p", prompt], capture_output=True, text=True, timeout=120).stdout
+    except (OSError, subprocess.TimeoutExpired): return ""
 
 
 _model, _load = None, threading.Lock()

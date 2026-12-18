@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Duet: an agent that lives in a terminal, watches what you tell it to, and asks your phone when it has a doubt.
 
-Type orders at the prompt (or send them from your phone):
-    watch session [name]     follow a Claude Code session live; tell me when it finishes a turn or breaks a rule
-    watch folder PATH        tell me what changes there
-    watch kaggle USER/KERNEL tell me when that run ends
-    run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
-    list | stop N | quiet | loud | help | quit
+Talk to it in plain words at the prompt or from your phone ("keep an eye on the airlock session", "whats going on").
+Words starting with / are exact commands:
+    /watch session [name]     follow a Claude Code session live; tell me when it finishes a turn or breaks a rule
+    /watch folder PATH        tell me what changes there
+    /watch kaggle USER/KERNEL tell me when that run ends
+    /run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
+    /list | /stop N | /quiet | /loud | /help | /quit
 Anything else is a question: the local model answers if it can, Claude if it can't.
 
 The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
@@ -59,13 +60,15 @@ class Duet:
     def order(self, line, source="terminal"):
         line = line.strip()
         if not line or self.answered(line): return
-        intent = brain.parse(line)
+        intent = brain.understand(line)
+        if intent["do"] == "run" and not line.startswith("/"):
+            threading.Thread(target=self.confirm_run, args=(intent, source), daemon=True).start(); return
         k = intent.get("do")
         if k == "watch_session": self.add(SessionWatch(self, intent.get("name", "")))
         elif k == "watch_folder": self.add(FolderWatch(self, intent["path"]))
         elif k == "watch_kaggle": self.add(KaggleWatch(self, intent["kernel"]))
         elif k == "run": self.add(TaskRun(self, intent["dir"], intent["task"]))
-        elif k == "list": self.reply(source, "\n".join(f"[{i}] {w}" for i, w in self.watches.items()) or "watching nothing")
+        elif k == "list": self.reply(source, "\n".join(f"[{i}] {w}" + (f"\n   last: {w.recent()[-200:]}" if w.recent() else "") for i, w in self.watches.items()) or "I'm up, watching nothing yet. Try: watch this session")
         elif k == "stop":
             w = self.watches.pop(int(intent["id"]), None)
             if w: w.stopped = True
@@ -74,6 +77,12 @@ class Duet:
         elif k == "help": self.reply(source, __doc__.split("\n\n")[1])
         elif k == "quit": raise SystemExit
         else: threading.Thread(target=lambda: self.reply(source, brain.answer(line, self.context())), daemon=True).start()
+
+    def confirm_run(self, intent, source):
+        if (self.ask(f"Start an agent in {intent['dir']} on: {intent['task']}?", timeout=600) or "").lower() in ("y", "yes", "ok", "go", "sure", "yep"):
+            try: self.add(TaskRun(self, intent["dir"], intent["task"]))
+            except ValueError as e: self.reply(source, f"! {e}")
+        else: self.reply(source, "ok, not starting it")
 
     def listen(self):
         for text in self.phone.replies():
@@ -249,6 +258,7 @@ def main():
     threading.Thread(target=duet.serve, daemon=True).start()
     threading.Thread(target=duet.listen, daemon=True).start()
     say(f"Duet is up. Phone: {duet.phone}. Type help.")
+    duet.phone.send('Duet is up. Talk to me normally, like "keep an eye on this session" or "whats going on"')
     try:
         for line in sys.stdin:
             try: duet.order(line)

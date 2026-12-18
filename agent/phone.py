@@ -21,8 +21,8 @@ def channel():
 
 
 class Ntfy:
-    """ntfy (an open-source push app for Android and iOS). Duet posts to your topic; tapping Yes or No posts back to a
-    second topic that Duet listens on, so the laptop needs no public address. Topic names are long and random, because
+    """ntfy (an open-source push app for Android and iOS). Duet posts to your topic and reads what you type there; tapping
+    Yes or No posts to a second topic it also reads, so the laptop needs no public address. Topic names are long and random, because
     on the public server anyone who knows a topic can read it."""
     def __init__(self, cfg):
         self.url, self.topic, self.token = cfg.get("server", "https://ntfy.sh").rstrip("/"), cfg["topic"], cfg.get("token")
@@ -39,16 +39,18 @@ class Ntfy:
         except OSError: pass                            # shortcut: a lost ping is dropped, not queued
 
     def replies(self):
-        since = "now"
+        since = str(int(time.time()))                   # ntfy wants a time or a message id here; "now" gets a 400
         while True:                                     # the stream drops now and then; pick up from the last message seen
             try:
-                req = urllib.request.Request(f"{self.url}/{self.back}/json?since={since}", headers=self.headers())
+                req = urllib.request.Request(f"{self.url}/{self.topic},{self.back}/json?since={since}", headers=self.headers())
                 with urllib.request.urlopen(req, timeout=90) as r:
                     for line in r:
                         e = json.loads(line)
-                        if e.get("event") == "message": since = e["id"]; yield e.get("message", "")
-            except (OSError, ValueError):
-                time.sleep(5)
+                        if e.get("event") != "message": continue
+                        since = e["id"]
+                        if e.get("title") != "Duet" and e.get("message") != "triggered": yield e.get("message", "")   # "triggered" is what the app sends for an empty message        # what you type in the app; Duet's own posts carry its title
+            except (OSError, ValueError) as e:
+                print(f"(phone: {e}; retrying)", flush=True); time.sleep(5)
 
 
 def setup(server="https://ntfy.sh"):
