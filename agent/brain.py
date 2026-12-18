@@ -1,7 +1,6 @@
-"""Duet's brain. Commands starting with / go through a fixed grammar, so they always mean the same thing; plain words go
-through the grammar, then the local model, then Claude, and an action that starts an agent is confirmed with you first. Summaries of what an agent did
-run on a small local model (they stay on the laptop). Questions go to the local model first; anything it can't answer
-from what Duet is watching, and anything about the web, goes to Claude Code in headless mode.
+"""Duet's brain. Commands starting with / go through a fixed grammar, so they always mean the same thing. Plain words go
+to one fast Claude call that sees a snapshot of the laptop and the recent chat, and answers or picks an action (an
+action that starts an agent is confirmed with you first). Summaries of what an agent did run on a small local model.
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -31,45 +30,43 @@ def parse(line):
 
 
 KINDS = {"watch_session": ["name"], "watch_folder": ["path"], "watch_kaggle": ["kernel"], "run": ["dir", "task"], "list": [], "stop": ["id"], "question": []}
-INTENT_PROMPT = """Turn the user's message to their assistant Duet into one JSON object, nothing else.
-Actions:
-{"do":"watch_session","name":"<project or session words, or this>"}   follow a Claude Code session
-{"do":"watch_folder","path":"<path>"}                                  watch a folder for changes
-{"do":"watch_kaggle","kernel":"<user/kernel>"}                         say when a Kaggle run ends
-{"do":"run","dir":"<path>","task":"<what to do>"}                      start a coding agent on a task
-{"do":"list"}                                                          status, what is going on
-{"do":"stop","id":"<number>"}                                          stop watch number N
-{"do":"question"}                                                      anything else
-Examples:
-keep an eye on what claude is doing in airlock -> {"do":"watch_session","name":"airlock"}
-tell me when my kaggle job srioocode/zoo2 is done -> {"do":"watch_kaggle","kernel":"srioocode/zoo2"}
-any changes in ~/Desktop/notes let me know -> {"do":"watch_folder","path":"~/Desktop/notes"}
-go to ~/x and make the tests pass -> {"do":"run","dir":"~/x","task":"make the tests pass"}
-how is everything -> {"do":"list"}
-drop the second one -> {"do":"stop","id":"2"}
-what is new in ai security this week -> {"do":"question"}
-Message: """
 
 
-def understand(line):
-    """'/' means an exact command. Anything else is plain words: the grammar first, then the local model, then Claude."""
-    s = line.strip()
-    if s.startswith("/"): return parse(s[1:])
-    got = parse(s)
-    if got["do"] != "question": return got
-    for ask in (lambda: local(INTENT_PROMPT + s, 60), lambda: claude_raw(INTENT_PROMPT + s)):
-        raw = ask() or ""
-        m = re.search(r"\{.*?\}", raw, re.S)
-        try: d = json.loads(m[0]) if m else None
-        except ValueError: d = None
-        if d and d.get("do") in KINDS and all(str(d.get(k, "")).strip() for k in KINDS[d["do"]]):
-            return {k: str(v).strip() for k, v in d.items()}
-    return {"do": "question"}
+CHAT = """You are Duet: the user's own assistant, living on their Linux laptop, texting with them on their phone. They're a CS
+student into AI red teaming who runs Claude Code sessions and Kaggle jobs on this laptop.
+
+How you talk: like a sharp friend who knows the machine. Direct, casual, short (one to three sentences), match their
+slang. Give the actual answer first: name the project, the number, the thing. Never say "feel free to ask", never
+pad, never repeat their question back. If they're just chatting, chat back with some personality.
+
+What you know: only the laptop snapshot in the message, plus the web (use WebSearch for news or anything current).
+Don't guess about the laptop beyond the snapshot; say what you can't see.
+
+What you can do, when they want it done (including follow-ups like "keep an eye on it" about something just discussed):
+  {"do":"watch_session","name":"<project name from the snapshot, or latest>"}   follow a Claude Code session, ping on finish or trouble
+  {"do":"watch_folder","path":"<path>"}      {"do":"watch_kaggle","kernel":"<user/kernel>"}      {"do":"stop","id":"<watch number>"}
+  {"do":"run","dir":"<path>","task":"<task>"}   start a coding agent there (they get asked to confirm first)
+When you take an action, say what you're doing in "say".
+
+Answer with exactly one JSON object and nothing else: {"say": "<what you text back>", "act": <one action or null>}"""
 
 
-def claude_raw(prompt):
-    try: return subprocess.run(["claude", "-p", prompt], capture_output=True, text=True, timeout=120).stdout
-    except (OSError, subprocess.TimeoutExpired): return ""
+def chat(message, snapshot, history=()):
+    """Plain words in, (reply, action or None) out. One lean Claude call (no hooks, plugins or MCP, so it starts in about
+    two seconds) that sees the laptop; the local model if Claude fails."""
+    prompt = f"Laptop right now:\n{snapshot}\n\nRecent chat (oldest first):\n" + ("\n".join(history) or "(none)") + f"\n\nThey just said: {message}"
+    try: out = subprocess.run(["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
+                               "--model", os.environ.get("DUET_CHAT_MODEL", "sonnet"), "--system-prompt", CHAT,
+                               "--allowedTools", "WebSearch,WebFetch"], input=prompt, capture_output=True, text=True, timeout=180, cwd=Path.home()).stdout
+    except (OSError, subprocess.TimeoutExpired): out = ""
+    m = re.search(r"\{.*\}", out, re.S)
+    try: d = json.loads(m[0]) if m else {}
+    except ValueError: d = {}
+    if not d and out.strip(): return out.strip(), None                      # it answered in plain text; still an answer
+    if not d: return local(f"You are Duet, a laptop assistant. Reply in one or two plain sentences.\n\nLaptop:\n{snapshot}\n\nUser: {message}", 120) or "Claude didn't answer and the local model failed; try again?", None
+    act = d.get("act") if isinstance(d.get("act"), dict) else None
+    if act and not (act.get("do") in KINDS and act["do"] != "question" and all(str(act.get(k, "")).strip() for k in KINDS[act["do"]])): act = None
+    return str(d.get("say") or "").strip() or "ok", act and {k: str(v).strip() for k, v in act.items()}
 
 
 _device = os.environ.get("DUET_DEVICE") or "cpu"     # the Arc GPU hung twice; DUET_DEVICE=xpu tries it, and a hang falls back here
@@ -106,7 +103,7 @@ def summarize(text, actions=""):
 
 
 def claude(question, context):
-    p = subprocess.run(["claude", "-p", f"You are Duet, the user's assistant. Answer in a few plain sentences.\n\nWhat Duet is watching:\n{context or 'nothing'}\n\nQuestion: {question}",
+    p = subprocess.run(["claude", "-p", "--no-session-persistence", f"You are Duet, the user's assistant. Answer in a few plain sentences.\n\nWhat Duet is watching:\n{context or 'nothing'}\n\nQuestion: {question}",
                         "--allowedTools", "WebSearch,WebFetch"], capture_output=True, text=True, timeout=300)
     return p.stdout.strip() or f"(claude failed: {p.stderr.strip()[:200]})"
 

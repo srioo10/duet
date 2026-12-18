@@ -8,7 +8,7 @@ Words starting with / are exact commands:
     /watch kaggle USER/KERNEL tell me when that run ends
     /run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
     /list | /stop N | /quiet | /loud | /help | /quit
-Anything else is a question: the local model answers if it can, Claude if it can't.
+Anything else is plain talk: Claude answers with a snapshot of the laptop in view, and can take one of the actions above.
 
 The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
 and hands your yes or no back to the agent.
@@ -30,10 +30,53 @@ GUARD = HERE.parent / "guard" / "duet_guard.py"
 def say(*a): print(time.strftime("%H:%M"), *a, flush=True)
 
 
+def snapshot(duet):
+    """What Duet can tell Claude about the laptop right now: live Claude sessions, busy apps, power, its own watches."""
+    out, now = [], time.time()
+    for p in [p for p in sessions() if not headless(p) or duet.watched_session(p.stem)][:6]:
+        age = (now - p.stat().st_mtime) / 60
+        if age > 60: break
+        out.append(f"Claude session in {p.parent.name.split('root-')[-1]} ({'agent Duet started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): "
+                   f"last active {age:.0f} min ago; it last said: {last_said(p)[:200]!r}")
+    if not out: out.append("No Claude session active in the last hour.")
+    ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout.splitlines()[:8]
+    out.append("Busiest programs (name, %cpu, MB): " + "; ".join(f"{l.split()[0]} {l.split()[-2]}% {int(l.split()[-1]) // 1024}" for l in ps if len(l.split()) >= 3))
+    try:
+        import duet_guard; temp, pct, plugged = duet_guard.laptop()
+        out.append(f"CPU {temp:.0f} C, battery {pct}% {'plugged in' if plugged else 'on battery'} (charging stops at 80% on purpose)")
+    except Exception: pass
+    out.append("Duet is watching: " + (duet.context() or "nothing"))
+    out.append("Time: " + time.strftime("%a %d %b %H:%M"))
+    return "\n".join(out)
+
+
+def sessions(): return sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def headless(path):
+    """Started with claude -p (Duet's own calls and agents), not opened by you in a terminal."""
+    with path.open("rb") as f: return b'"entrypoint":"sdk-cli"' in f.read(8000)
+
+
+def last_said(path):
+    """The last text the agent wrote in a session file (reads only the tail)."""
+    with path.open("rb") as f:
+        f.seek(max(0, path.stat().st_size - 200_000)); lines = f.read().decode(errors="replace").splitlines()
+    for line in reversed(lines):
+        try: j = json.loads(line)
+        except ValueError: continue
+        c = (j.get("message") or {}).get("content")
+        if j.get("type") == "assistant" and isinstance(c, list):
+            t = " ".join(b.get("text", "") for b in c if b.get("type") == "text").strip()
+            if t: return " ".join(t.split())
+    return ""
+
+
 class Duet:
     def __init__(self, channel):
         self.phone, self.watches, self.n, self.lock, self.loud = channel, {}, 0, threading.Lock(), True
         self.pending = {}                              # question id -> [event, answer]
+        self.history = []                              # the last few lines of chat, for brain.chat()
 
     # ---- talking to you --------------------------------------------------------------------------------------------
     def tell(self, text, urgent=False):
@@ -60,9 +103,9 @@ class Duet:
     def order(self, line, source="terminal"):
         line = line.strip()
         if not line or self.answered(line): return
-        intent = brain.understand(line)
-        if intent["do"] == "run" and not line.startswith("/"):
-            threading.Thread(target=self.confirm_run, args=(intent, source), daemon=True).start(); return
+        if not line.startswith("/"):
+            threading.Thread(target=self.talk, args=(line, source), daemon=True).start(); return
+        intent = brain.parse(line[1:])
         k = intent.get("do")
         if k == "watch_session": self.add(SessionWatch(self, intent.get("name", "")))
         elif k == "watch_folder": self.add(FolderWatch(self, intent["path"]))
@@ -77,6 +120,17 @@ class Duet:
         elif k == "help": self.reply(source, __doc__.split("\n\n")[1])
         elif k == "quit": raise SystemExit
         else: threading.Thread(target=lambda: self.reply(source, brain.answer(line, self.context())), daemon=True).start()
+
+    def talk(self, line, source):
+        """Plain words: Claude answers with the laptop in view, and may pick an action."""
+        text, act = brain.chat(line, snapshot(self), self.history[-8:])
+        self.history += [f"user: {line}", f"duet: {text}"]
+        self.reply(source, text)
+        if act and act["do"] == "run": return self.confirm_run(act, source)
+        if act:
+            cmd = {"watch_session": "watch session {name}", "watch_folder": "watch folder {path}", "watch_kaggle": "watch kaggle {kernel}", "stop": "stop {id}", "list": "list"}[act["do"]]
+            try: self.order("/" + cmd.format(**act), source)
+            except (KeyError, ValueError) as e: self.reply(source, f"! couldn't do that: {e}")
 
     def confirm_run(self, intent, source):
         if (self.ask(f"Start an agent in {intent['dir']} on: {intent['task']}?", timeout=600) or "").lower() in ("y", "yes", "ok", "go", "sure", "yep"):
@@ -139,10 +193,10 @@ class SessionWatch(Watch):
 
     @staticmethod
     def find(name):
-        files = sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        files = sessions()
         if not files: raise ValueError("no Claude Code sessions found")
         name = name.strip().lower()
-        if name in ("", "this", "latest", "last"): return files[0]
+        if name in ("", "this", "latest", "last"): return next((p for p in files if not headless(p)), files[0])
         for p in files:
             if p.stem.startswith(name) or name in p.parent.name.lower(): return p
         for p in files[:40]:                            # the slug or first prompt of recent sessions

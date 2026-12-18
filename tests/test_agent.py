@@ -79,14 +79,30 @@ def test_folder_watch(tmp_path):
 
 
 def test_slash_is_exact_and_plain_words_confirm_before_running(monkeypatch):
-    monkeypatch.setattr(brain, "local", lambda p, n=80: '{"do":"run","dir":"/tmp","task":"rm the logs"}')
-    assert brain.understand("/stop 3") == {"do": "stop", "id": "3"}
-    assert brain.understand("clean up the logs in tmp")["do"] == "run"
+    monkeypatch.setattr(brain, "chat", lambda m, snap, h=(): ("on it", {"do": "run", "dir": "/tmp", "task": "rm the logs"}))
+    assert brain.parse("stop 3") == {"do": "stop", "id": "3"}
     d, p = make("no"); d.order("clean up the logs in tmp", "phone")
     for _ in range(30):
-        if len(p.sent) > 1: break
+        if len(p.sent) > 2: break
         time.sleep(0.1)
-    assert "Start an agent in /tmp" in p.sent[0] and not d.watches and "not starting" in p.sent[1]
+    assert p.sent[0] == "on it" and "Start an agent in /tmp" in p.sent[1] and not d.watches and "not starting" in p.sent[2]
+
+
+def test_chat_reads_claudes_json_and_drops_bad_actions(monkeypatch):
+    import subprocess
+    out = {"text": ""}
+    monkeypatch.setattr(brain.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, out["text"], ""))
+    out["text"] = 'sure ```{"say": "one session, in Portfolio", "act": {"do": "watch_session", "name": "Portfolio"}}```'
+    assert brain.chat("anything running?", "snap") == ("one session, in Portfolio", {"do": "watch_session", "name": "Portfolio"})
+    out["text"] = '{"say": "hm", "act": {"do": "format_disk"}}'
+    assert brain.chat("x", "snap") == ("hm", None)
+    out["text"] = "just plain words"
+    assert brain.chat("x", "snap") == ("just plain words", None)
+
+
+def test_snapshot_describes_the_laptop():
+    d, _ = make(); s = duetd.snapshot(d)
+    assert "Busiest programs" in s and "Duet is watching: nothing" in s and "Time:" in s
 
 
 def test_same_watch_twice_is_kept_once(tmp_path):
