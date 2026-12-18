@@ -132,11 +132,17 @@ When the guard would stop an agent with a question and Duet is watching that ses
 question to your phone with Yes and No buttons and hands your answer back to the agent. Orders typed on the phone work
 like orders typed in the terminal.
 
-- **Orders** go through a fixed grammar, not a model, so the same words always do the same thing.
-- **Summaries** of what an agent reported run on Qwen2.5-1.5B-Instruct on the laptop's GPU (1.9 s each on an Intel Arc;
-  about 6 s on CPU), so session text stays local. It is the stock model, not fine-tuned.
-- **Questions** go to the local model first, and to Claude Code in headless mode when the local model can't answer
-  from what Duet is watching, or when they need the web. In practice the 1.5B model rarely answers, so most questions go to Claude.
+- **Plain words** go to one Claude call (Sonnet, about 3 s) with a snapshot of the laptop: Claude sessions you have open and
+  what each last said, the busiest programs, CPU temperature, battery, and what Duet is watching. It answers like a person
+  and can pick one action (watch a session, folder or Kaggle run, stop a watch, start an agent). Starting an agent is
+  always confirmed on your phone first. Duet's own Claude calls skip your hooks, plugins and MCP servers, which keeps them
+  fast, and they aren't saved as sessions. News questions use web search (about 11 s).
+- **Commands starting with /** go through a fixed grammar, not a model, so the same words always do the same thing.
+- **Summaries** of what an agent reported run on Qwen2.5-1.5B-Instruct on the laptop's CPU (about 6 s), so session text
+  stays local. It is the stock model, not fine-tuned. It runs in its own process because the Intel Arc GPU driver hung
+  twice; `DUET_DEVICE=xpu` tries the GPU anyway and falls back to the CPU if it hangs.
+- **Privacy:** the snapshot (session titles and their last message, program names) goes to Claude, the same service the
+  sessions themselves already talk to. If Claude can't be reached, the local model answers instead.
 - **Phone:** the ntfy app (Android and iOS, open source). `agent/duet setup-phone` makes a long random topic for you
   to subscribe to; button taps post back to a second topic Duet listens on, so the laptop needs no public address.
   On the public ntfy.sh server anyone who knows the topic name can read it, so keep it secret or run your own server.
