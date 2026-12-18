@@ -116,33 +116,33 @@ and Edit or Write content (it checks only the path). It needs Linux with bubblew
 
 ## Part three: the agent in a terminal
 
-`agent/duet` starts Duet in its own terminal. You give it orders, it watches, and it messages your phone when it has a
-doubt; your answer goes back to whatever is waiting.
+`agent/duet` starts Duet in its own terminal. Talk to it in plain words, there or from your phone; it watches, and it
+messages your phone when it has a doubt. Your answer goes back to whatever is waiting.
 
 ```
-watch session portfolio            follow a Claude Code session live: each action, each finished turn, each block
-watch ~/Desktop/notes tell me what changes there
-watch kaggle srioocode/zoo2        tell me when that run ends
-run ~/x: fix the failing test      start a guarded Claude Code agent there
-list | stop 2 | quiet | loud
-what did the airlock session do?   anything else is a question
+is a claude session running?           it reads the laptop and answers
+keep an eye on it                      ...and acts: follows that session live, pings on each finished turn or block
+tell me when srioocode/zoo2 is done    watches a Kaggle run
+/watch folder ~/notes                  words starting with / are exact commands
+/run ~/x: fix the failing test         start a guarded Claude Code agent there (plain words get confirmed first)
+/list | /stop 2 | /quiet | /loud
 ```
 
 When the guard would stop an agent with a question and Duet is watching that session (or started it), Duet sends the
 question to your phone with Yes and No buttons and hands your answer back to the agent. Orders typed on the phone work
 like orders typed in the terminal.
 
-- **Plain words** go to one Claude call (Sonnet, about 3 s) with a snapshot of the laptop: Claude sessions you have open and
-  what each last said, the busiest programs, CPU temperature, battery, and what Duet is watching. It answers like a person
-  and can pick one action (watch a session, folder or Kaggle run, stop a watch, start an agent). Starting an agent is
-  always confirmed on your phone first. Duet's own Claude calls skip your hooks, plugins and MCP servers, which keeps them
-  fast, and they aren't saved as sessions. News questions use web search (about 11 s).
+- **Plain words** go to a local model: Qwen3-4B-Instruct-2507 (4-bit, 2.5 GB) served by llama.cpp, which Duet starts
+  once and keeps loaded, at low priority on 6 cores, so when you're busy it slows down instead of you. With each message it
+  gets a snapshot of the laptop: Claude sessions you have open and what each last said, the busiest programs, CPU
+  temperature, battery, and what Duet is watching. Its answer is forced into a fixed JSON shape, so it can pick one action
+  (watch a session, folder or Kaggle run, stop a watch, start an agent) without ever breaking the parser. Starting an
+  agent is always confirmed on your phone first. Nothing goes to Claude unless you set `DUET_CHAT_MODEL=sonnet`.
+- **Speed, honestly:** with Fedora's `llama-cpp` package a reply takes 20 s to 2 min, because that build doesn't use the
+  CPU's AVX2/VNNI instructions (6 tokens/s reading, 5 writing). A llama.cpp built for the CPU should be several times
+  faster; not measured yet.
 - **Commands starting with /** go through a fixed grammar, not a model, so the same words always do the same thing.
-- **Summaries** of what an agent reported run on Qwen2.5-1.5B-Instruct on the laptop's CPU (about 6 s), so session text
-  stays local. It is the stock model, not fine-tuned. It runs in its own process because the Intel Arc GPU driver hung
-  twice; `DUET_DEVICE=xpu` tries the GPU anyway and falls back to the CPU if it hangs.
-- **Privacy:** the snapshot (session titles and their last message, program names) goes to Claude, the same service the
-  sessions themselves already talk to. If Claude can't be reached, the local model answers instead.
+- **Summaries** of what an agent reported use the same local model, so session text stays on the laptop.
 - **Phone:** the ntfy app (Android and iOS, open source). `agent/duet setup-phone` makes a long random topic for you
   to subscribe to; button taps post back to a second topic Duet listens on, so the laptop needs no public address.
   On the public ntfy.sh server anyone who knows the topic name can read it, so keep it secret or run your own server.
@@ -154,6 +154,7 @@ Not checked with a real phone yet.
 ## Limits
 
 - The model part: only six habits and one small model. The "must not fire" half of the test is 76 situations.
+- The agent's brain is a stock model, not fine-tuned on you yet. It sometimes adds an action you didn't ask for.
 
 ## Run it
 
@@ -164,6 +165,16 @@ python corrections.py      # your corrections from Claude Code logs into private
 python rules.py            # checks the rule checks and that train and test never share a situation
 ./duet.py tries && ./duet.py train 0 && ./duet.py mistakes && ./duet.py learn 0 && ./duet.py pick && ./duet.py test
 python -m pytest tests     # the guard and the parts that run without a model
+```
+
+The agent:
+
+```
+# llama-server on PATH (Fedora: dnf install llama-cpp), and the model:
+curl -L -o ~/.cache/duet-models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf \
+  https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+agent/duet setup-phone     # once: makes your ntfy topic
+agent/duet                 # starts the model server and Duet
 ```
 
 The six habits in `rules.py` are mine. To use your own, write your corrections, checks and situations there.
