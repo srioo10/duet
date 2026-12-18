@@ -311,6 +311,7 @@ def main():
     if sys.argv[1:2] == ["setup-phone"]:
         topic = phone.setup(*sys.argv[2:3])
         sys.exit(f"Install the ntfy app, tap +, subscribe to this topic (keep it secret):\n\n    {topic}\n\nTo send Duet orders from the phone, publish to {topic}-reply (the ntfy web app at ntfy.sh/app can).")
+    server = brain.serve()                         # the local model; stays loaded while Duet runs
     duet = Duet(phone.channel())
     threading.Thread(target=duet.serve, daemon=True).start()
     threading.Thread(target=duet.listen, daemon=True).start()
@@ -323,6 +324,7 @@ def main():
     except (KeyboardInterrupt, SystemExit): pass
     finally:
         if SOCK.exists(): SOCK.unlink()
+        if server: server.terminate()
 
 
 if __name__ == "__main__":

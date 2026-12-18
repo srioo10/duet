@@ -1,7 +1,3 @@
 #!/bin/sh
-# Start Duet in this terminal. Uses the Intel Arc GPU setup if this laptop has it, else any Python with torch, else no local model.
-A=$HOME/.cache/arc/root/usr/lib64
-if [ -e "$A/libze_intel_gpu.so.1" ] && [ -x "$HOME/.venvs/arc/bin/python" ]; then
-  export LD_LIBRARY_PATH=$A ZE_ENABLE_ALT_DRIVERS=$A/libze_intel_gpu.so.1 OCL_ICD_VENDORS=$HOME/.cache/arc/icd PY=$HOME/.venvs/arc/bin/python
-fi
-exec "${PY:-python3}" "$(dirname "$(readlink -f "$0")")/duetd.py" "$@"
+# Start Duet in this terminal. Its brain is llama.cpp's server with the model in ~/.cache/duet-models (see README).
+exec python3 "$(dirname "$(readlink -f "$0")")/duetd.py" "$@"

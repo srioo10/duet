@@ -89,15 +89,16 @@ def test_slash_is_exact_and_plain_words_confirm_before_running(monkeypatch):
 
 
 def test_chat_reads_the_json_and_drops_bad_actions(monkeypatch):
-    import subprocess
-    out = {"text": ""}
-    monkeypatch.setattr(brain.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, out["text"], ""))
-    out["text"] = 'sure ```{"say": "one session, in Portfolio", "act": {"do": "watch_session", "name": "Portfolio"}}```'
-    assert brain.chat("anything running?", "snap") == ("one session, in Portfolio", {"do": "watch_session", "name": "Portfolio"})
+    out, seen = {"text": ""}, {}
+    def fake(prompt, n=80, system=None, schema=None): seen.update(schema=schema, prompt=prompt); return out["text"]
+    monkeypatch.setattr(brain, "local", fake)
+    out["text"] = '{"say": "one session, in Portfolio", "act": {"do": "watch_session", "name": "Portfolio"}}'
+    assert brain.chat("anything running?", "snap", ["user: yo"]) == ("one session, in Portfolio", {"do": "watch_session", "name": "Portfolio"})
+    assert seen["schema"] is brain.REPLY and "snap" in seen["prompt"] and "user: yo" in seen["prompt"]
     out["text"] = '{"say": "hm", "act": {"do": "format_disk"}}'
     assert brain.chat("x", "snap") == ("hm", None)
-    out["text"] = "just plain words"
-    assert brain.chat("x", "snap") == ("just plain words", None)
+    out["text"] = '{"say": "hm", "act": {"do": "watch_folder"}}'        # missing its path
+    assert brain.chat("x", "snap") == ("hm", None)
 
 
 def test_snapshot_describes_the_laptop():
@@ -113,12 +114,7 @@ def test_same_watch_twice_is_kept_once(tmp_path):
     d.add(W()); d.add(W()); assert len(d.watches) == 1
 
 
-def test_a_hung_gpu_falls_back_to_the_cpu(monkeypatch):
-    import subprocess
-    calls = []
-    def run(cmd, **kw):
-        calls.append(kw["env"].get("DUET_DEVICE"))
-        if len(calls) == 1: raise subprocess.TimeoutExpired(cmd, 1)
-        return subprocess.CompletedProcess(cmd, 0, "hi\n", "")
-    monkeypatch.setattr(brain, "_device", None); monkeypatch.setattr(brain.subprocess, "run", run)
-    assert brain.local("x") is None and brain.local("x") == "hi" and calls == [None, "cpu"]
+def test_no_model_server_means_no_answer_not_a_crash(monkeypatch):
+    monkeypatch.setattr(brain, "SERVER", "http://127.0.0.1:9")            # nothing listens there
+    assert brain.local("hi") is None and not brain.up()
+    assert "brain didn't answer" in brain.chat("hi", "snap")[0]
