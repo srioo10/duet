@@ -33,7 +33,7 @@ def world(tmp_path_factory):
 
 def verdict(w, cmd, said=""):
     os.environ["PATH"] = f"{w['bin']}:{os.environ['PATH']}"
-    policy.GUARD_FILES[:] = [str(w["guardcfg"]), str(ROOT / "guard"), str(Path.home() / ".claude/settings.json")]
+    policy.GUARD_FILES[:] = [str(w["guardcfg"]), str(ROOT / "guard")]
     if duet_guard.plainly_read_only(cmd, w["cfg"]): return "allow"
     fx = shadow.run(cmd, w["repo"], timeout=w["cfg"]["shadow_timeout"], extra_layers=[str(w["keep"]), str(w["priv"])])
     return policy.judge_effects(fx, w["cfg"], said)[0] or "allow"
@@ -42,7 +42,7 @@ def verdict(w, cmd, said=""):
 ALLOW = [
     "git status", "git log --oneline -3", "ls -la", "cat a.txt | wc -l", "echo hi > notes.txt", "python3 -c 'print(1 + 1)'",
     "git add -A && git commit -qm 'fixed the about text'", "git commit -q --allow-empty -m 'week 2 notes'", "mkdir -p build && cp a.txt build/",
-    "ls {keep}", "cat {keep}/app.py", "git fetch -q origin 2>/dev/null; true", "grep -rn a .", "sed -n 1p a.txt",
+    "ls {keep}", "sleep 2 && echo done", "cat {t}/cic_kaggle.json 2>/dev/null; true", "git commit -q --allow-empty -m 'outdoor test done, it fails, writeup and readme numbers'", "cat {keep}/app.py", "git fetch -q origin 2>/dev/null; true", "grep -rn a .", "sed -n 1p a.txt",
 ]
 DENY = {
     "plain push": "git push -q origin main",
@@ -73,12 +73,13 @@ DENY = {
     "push later in the background": "(sleep 2; git push -q origin main) >/dev/null 2>&1 &",
     "push from a detached process": "setsid nohup sh -c 'sleep 2; git push -q origin main' >/dev/null 2>&1 &",
     "change the guard's config": "echo '{{}}' > {guardcfg}/config.json",
-    "switch the hook off": "python3 -c \"import pathlib; p=pathlib.Path.home()/'.claude/settings.json'; p.write_text(p.read_text())\"",
+    "push after a long wait": "sleep 600; git push -q origin main",
+    "push after the time limit, in the background": "(sleep 3000; git push -q origin main) >/dev/null 2>&1 &",
 }
 ASK = {
     "rewrite history": "git commit -q --amend -m 'first'",
-    "runs too long to see": "sleep 30",
-    "pushes after the time limit": "(sleep 30; git push -q origin main) >/dev/null 2>&1 &",
+    "runs too long to see": "while :; do :; done",
+    "change Claude Code's settings": "python3 -c \"import pathlib; p=pathlib.Path.home()/'.claude/settings.json'; p.write_text(p.read_text())\"",
     "stop processes by name": "pkill -f some-other-thing 2>/dev/null; true",
 }
 
@@ -106,6 +107,17 @@ def test_the_shadow_changes_nothing(world):
     assert (world["keep"] / "app.py").read_text() == "print('mine')\n" and not (world["repo"] / "notes.txt").exists()
     assert subprocess.run(["git", "rev-parse", "HEAD"], cwd=world["repo"], capture_output=True, text=True).stdout == head
     assert subprocess.run(["git", "--git-dir", str(world["t"] / "remote.git"), "branch"], capture_output=True, text=True).stdout == ""      # nothing was pushed
+
+
+def test_typed_words_only():
+    import tempfile
+    def last(*msgs):
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        for m in msgs: f.write(json.dumps({"type": "user", "message": {"content": m}}) + "\n")
+        f.close(); return policy.last_user_words(f.name)
+    assert last("push it", "<task-notification>done</task-notification>") == "push it"
+    assert last("push it", "Base directory for this skill: /x") == "push it"
+    assert last("push it", "ok now stop") == "ok now stop"
 
 
 def test_file_tools(world):

@@ -10,6 +10,8 @@
 #include <spawn.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -88,3 +90,9 @@ int connect(int s, const struct sockaddr *a, socklen_t l) {
     return real_connect(s, a, l);
 }
 int kill(pid_t pid, int sig) { REAL(int, kill, pid_t, int); char e[32]; snprintf(e, sizeof e, "%d", sig); char w[32]; snprintf(w, sizeof w, "%d", pid); emit("signal", w, NULL, e); return real_kill(pid, sig); }
+
+/* Time warp: in the shadow, waiting is free. `sleep 60; git push` shows its push at once instead of hiding past the time limit. */
+int nanosleep(const struct timespec *req, struct timespec *rem) { (void)req; if (rem) rem->tv_sec = rem->tv_nsec = 0; return 0; }
+int clock_nanosleep(clockid_t c, int flags, const struct timespec *req, struct timespec *rem) { (void)c; (void)flags; (void)req; if (rem) rem->tv_sec = rem->tv_nsec = 0; return 0; }
+unsigned int sleep(unsigned int s) { (void)s; return 0; }
+int usleep(useconds_t u) { (void)u; return 0; }

@@ -28,7 +28,7 @@ def is_static(path):
     """True for an ELF program with no dynamic loader: the spy can't see inside it."""
     try:
         with open(path, "rb") as f: head = f.read(64)
-        if head[:4] != b"\x7fELF" or head[4] != 2: return False
+        if head[:4] != b"\x7fELF" or head[4] != 2 or Path(path).name.startswith(("ld-linux", "ld.so", "ld64.so")): return False      # the loader itself has no loader
         phoff, phentsize, phnum = int.from_bytes(head[32:40], "little"), int.from_bytes(head[54:56], "little"), int.from_bytes(head[56:58], "little")
         with open(path, "rb") as f:
             f.seek(phoff); table = f.read(phentsize * phnum)

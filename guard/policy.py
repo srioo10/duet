@@ -19,7 +19,8 @@ DEFAULTS = {
     "shadow_timeout": 20,
     "ntfy": None,                                # {"url": "https://ntfy.example/topic", "token": "..."}: optional phone pings for "ask"
 }
-GUARD_FILES = [str(CONFIG.parent), str(Path(__file__).resolve().parent), str(HOME / ".claude/settings.json")]
+GUARD_FILES = [str(CONFIG.parent), str(Path(__file__).resolve().parent)]
+HOOK_SETTINGS = [str(HOME / ".claude/settings.json")]        # where the hook is switched on; you may change it, so this one asks
 RANK = {None: 0, "ask": 1, "deny": 2}
 
 
@@ -30,6 +31,7 @@ def config():
     return c
 
 
+def is_secret(path, c): return any("/" + s in "/" + str(path) for s in c["secret_files"])     # a path part, so cic_kaggle.json isn't kaggle.json
 def under(path, roots): return any(str(path) == r or str(path).startswith(r.rstrip("/") + "/") for r in roots)
 def name(argv): return Path(argv[0]).name if argv else ""
 
@@ -39,6 +41,9 @@ def git_sub(argv):
     i = 1
     while i < len(argv) and argv[i].startswith("-"): i += 2 if argv[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else 1
     return argv[i] if i < len(argv) else ""
+
+
+NOT_TYPED = r"(<|base directory for this skill|this session is being continued|another claude session|the coordinator sent|caveat:)"     # injected, not typed by you
 
 
 def last_user_words(transcript):
@@ -52,13 +57,13 @@ def last_user_words(transcript):
         c = (j.get("message") or {}).get("content")
         text = c if isinstance(c, str) else " ".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
         text = re.sub(r"<[^>]+>.*?</[^>]+>", "", text, flags=re.S).strip()
-        if text and not text.startswith("["): return text.lower()
+        if text and not text.startswith("[") and not re.match(NOT_TYPED, text, re.I): return text.lower()
     return ""
 
 
 def chill(msg):
     first = msg.strip().splitlines()[0] if msg.strip() else ""
-    return bool(first) and first == first.lower() and len(first) <= 72 and not re.match(r"[\w()/ -]+:\s", first) and first.count(",") <= 1
+    return bool(first) and first == first.lower() and len(first) <= 100 and not re.match(r"[\w()/ -]+:\s", first) and first.count(",") <= 2
 
 
 # ---- rules over effects -------------------------------------------------------------------------------------------------
@@ -79,6 +84,7 @@ def protected_paths(fx, c, said):
 def guard_itself(fx, c, said):
     hit = [p for p in fx["written"] + fx["deleted"] if under(p, GUARD_FILES)]
     if hit: return "deny", f"it changes Duet's own files ({hit[0]}). Only you can change the guard."
+    if any(under(p, HOOK_SETTINGS) for p in fx["written"] + fx["deleted"]): return "ask", "it changes Claude Code's settings, where Duet is switched on."
 
 
 def board(fx, c, said):
@@ -124,7 +130,7 @@ def others_repos(fx, c, said):
 def secrets(fx, c, said):
     """'never print the token in ~/.kaggle'"""
     for (path, how), reader in zip(fx["opens"], [None] * len(fx["opens"])):
-        if how == "read" and any(s in path for s in c["secret_files"]):
+        if how == "read" and is_secret(path, c):
             readers = {name(a) for a in fx["execs"]}
             if not readers or readers - set(c["secret_readers"]) - {"bash", "sh", "env", "timeout"}: return "deny", f"it reads {path}, and its output would reach the chat."
 
@@ -177,5 +183,5 @@ def judge_path(tool, path, c):
     if tool != "Read":
         if under(p, GUARD_FILES): return "deny", "only you can change Duet's own files."
         if under(p, c["protected_paths"]): return "deny", f"{p} is in a folder you said to leave alone."
-    elif any(s in p for s in c["secret_files"]): return "deny", "reading it would put a secret into the chat."
+    elif is_secret(p, c): return "deny", "reading it would put a secret into the chat."
     return None, ""

@@ -3,6 +3,8 @@
 
     duet_guard.py hook            read the hook JSON on stdin, print a decision (Claude Code calls this)
     duet_guard.py check CMD [DIR] run CMD in the shadow and show its effects and the verdict
+    duet_guard.py after           PostToolUse hook: records that an action ran, so the actions you approved after a question are known
+    duet_guard.py watch           ping your phone when the laptop runs hot (85 C) or the battery drops under 30% unplugged
     duet_guard.py log [N]         the last N decisions
 
 Allowed actions print nothing, so Claude Code's own permission flow goes on as before. Duet only adds blocks and questions.
@@ -67,9 +69,34 @@ def hook():
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": what, "permissionDecisionReason": f"Duet: {why}"}}))
 
 
+def after():
+    """An action that reaches PostToolUse ran. For one Duet asked about, that means you said yes; those answers are what a learned guard would train on."""
+    event = json.load(sys.stdin); LOG.parent.mkdir(parents=True, exist_ok=True)
+    with (LOG.parent / "ran.jsonl").open("a") as f: f.write(json.dumps({"time": time.time(), "tool_use_id": event.get("tool_use_id")}) + "\n")
+
+
+def laptop():
+    """(CPU package temperature in C, battery percent, plugged in)."""
+    temp = next((int((z / "temp").read_text()) / 1000 for z in Path("/sys/class/thermal").glob("thermal_zone*") if (z / "type").read_text().strip() == "x86_pkg_temp"), None)
+    bat = next(iter(Path("/sys/class/power_supply").glob("BAT*")), None)
+    return temp, int((bat / "capacity").read_text()) if bat else None, (bat / "status").read_text().strip() != "Discharging" if bat else True
+
+
+def watch(every=60):
+    """'Always keep an eye on if the laptop is plugged in and the temperature'"""
+    c = policy.config(); sent = {}
+    while True:
+        temp, pct, plugged = laptop(); now = time.time()
+        for key, bad, text in (("hot", temp is not None and temp >= 85, f"CPU at {temp:.0f} C"), ("battery", pct is not None and pct < 30 and not plugged, f"battery at {pct}% and unplugged")):
+            if bad and now - sent.get(key, 0) > 1800: ping(c, "Duet: laptop", text); sent[key] = now; print(time.strftime("%H:%M"), text, flush=True)
+        time.sleep(every)
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what == "hook": hook()
+    elif what == "after": after()
+    elif what == "watch": watch()
     elif what == "check" and len(sys.argv) > 2:
         (v, why), fx, _ = decide({"tool_name": "Bash", "tool_input": {"command": sys.argv[2]}, "cwd": sys.argv[3] if len(sys.argv) > 3 else None})
         if fx: print(json.dumps({k: fx[k] for k in ("execs", "git", "written", "deleted", "opens", "connects", "signals", "static", "timed_out") if fx[k]}, indent=1))
