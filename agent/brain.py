@@ -48,7 +48,8 @@ What you can do, when they want it done (including follow-ups like "keep an eye 
   {"do":"watch_session","name":"<project name from the snapshot, or latest>"}   follow a Claude Code session, ping on finish or trouble
   {"do":"watch_folder","path":"<path>"}      {"do":"watch_kaggle","kernel":"<user/kernel>"}      {"do":"stop","id":"<watch number>"}
   {"do":"run","dir":"<path>","task":"<task>"}   start a coding agent there (they get asked to confirm first)
-When you take an action, say what you're doing in "say".
+"act" is null unless their latest message asks for something to be done now. Answering a question is not an action.
+Never redo something "Duet is watching" already lists. When you take an action, say what you're doing in "say".
 
 Answer with exactly one JSON object and nothing else: {"say": "<what you text back>", "act": <one action or null>}"""
 
