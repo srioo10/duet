@@ -87,3 +87,22 @@ def test_slash_is_exact_and_plain_words_confirm_before_running(monkeypatch):
         if len(p.sent) > 1: break
         time.sleep(0.1)
     assert "Start an agent in /tmp" in p.sent[0] and not d.watches and "not starting" in p.sent[1]
+
+
+def test_same_watch_twice_is_kept_once(tmp_path):
+    d, _ = make()
+    class W:
+        def __str__(self): return "kaggle me/job"
+        def loop(self): pass
+    d.add(W()); d.add(W()); assert len(d.watches) == 1
+
+
+def test_a_hung_gpu_falls_back_to_the_cpu(monkeypatch):
+    import subprocess
+    calls = []
+    def run(cmd, **kw):
+        calls.append(kw["env"].get("DUET_DEVICE"))
+        if len(calls) == 1: raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, "hi\n", "")
+    monkeypatch.setattr(brain, "_device", None); monkeypatch.setattr(brain.subprocess, "run", run)
+    assert brain.local("x") is None and brain.local("x") == "hi" and calls == [None, "cpu"]

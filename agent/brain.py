@@ -3,10 +3,10 @@ through the grammar, then the local model, then Claude, and an action that start
 run on a small local model (they stay on the laptop). Questions go to the local model first; anything it can't answer
 from what Duet is watching, and anything about the web, goes to Claude Code in headless mode.
 """
-import json, os, re, subprocess, threading
+import json, os, re, subprocess, sys
 from pathlib import Path
 
-LOCAL = os.environ.get("DUET_LOCAL_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")      # runs on the GPU when torch sees one (Intel XPU or CUDA), else the CPU
+LOCAL = os.environ.get("DUET_LOCAL_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")      # runs on the CPU unless DUET_DEVICE says otherwise
 ORDERS = [
     (r"(?:watch|follow|keep an eye on)\s+(?:the\s+)?session\s*(?P<name>.*)", "watch_session"),
     (r"(?:watch|follow|keep an eye on)\s+(?:this|the latest|my)\s+session", "watch_session"),
@@ -72,40 +72,30 @@ def claude_raw(prompt):
     except (OSError, subprocess.TimeoutExpired): return ""
 
 
-_model, _load, _idle = None, threading.Lock(), None
+_device = os.environ.get("DUET_DEVICE") or "cpu"     # the Arc GPU hung twice; DUET_DEVICE=xpu tries it, and a hang falls back here
 
 
-def _drop():
-    """Free the GPU after 5 idle minutes: the laptop's GPU shares its RAM, and a second GPU job next to Duet froze it once."""
-    global _model
-    with _load:
-        _model = None
-        import gc, torch; gc.collect()
-        if hasattr(torch, "xpu") and torch.xpu.is_available(): torch.xpu.empty_cache()
+def local(prompt, max_new=80, timeout=90):
+    """The local model's reply, or None. It runs in its own process: the GPU is free again the moment it ends, and a hung
+    GPU driver (the laptop's Arc has hung before) only costs one timeout, after which Duet uses the CPU."""
+    global _device
+    env = dict(os.environ, **({"DUET_DEVICE": _device} if _device else {}))
+    try: p = subprocess.run([sys.executable, __file__, "--local", str(max_new)], input=prompt, capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        print("(local model hung; using the CPU from now on)", flush=True); _device = "cpu"; return None
+    if p.returncode: print(f"(local model unavailable: {p.stderr.strip()[-300:]})", flush=True); return None
+    return p.stdout.strip()
 
 
-def local(prompt, max_new=80):
-    """The local model's reply, or None if it can't load (no torch, no weights)."""
-    global _model
-    try:
-        with _load:
-            if _model is None:
-                import torch
-                from transformers import AutoModelForCausalLM, AutoTokenizer
-                tok = AutoTokenizer.from_pretrained(LOCAL, local_files_only=True)
-                dev = "xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
-                _model = (tok, AutoModelForCausalLM.from_pretrained(LOCAL, local_files_only=True, dtype=torch.bfloat16).eval().to(dev))
-            tok, model = _model
-            import torch
-            ids = tok(tok.apply_chat_template([{"role": "user", "content": prompt}], add_generation_prompt=True, tokenize=False), return_tensors="pt").input_ids.to(model.device)
-            with torch.no_grad(): out = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new, do_sample=False)
-            global _idle
-            if _idle: _idle.cancel()
-            _idle = threading.Timer(300, _drop); _idle.daemon = True; _idle.start()
-            return tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip()
-    except Exception as e:
-        print(f"(local model unavailable: {type(e).__name__}: {e})", flush=True)       # say it once per call, don't hide it
-        return None
+def _generate(prompt, max_new):
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(LOCAL, local_files_only=True)
+    dev = os.environ.get("DUET_DEVICE") or ("xpu" if hasattr(torch, "xpu") and torch.xpu.is_available() else "cuda" if torch.cuda.is_available() else "cpu")
+    model = AutoModelForCausalLM.from_pretrained(LOCAL, local_files_only=True, dtype=torch.bfloat16).eval().to(dev)
+    ids = tok(tok.apply_chat_template([{"role": "user", "content": prompt}], add_generation_prompt=True, tokenize=False), return_tensors="pt").input_ids.to(dev)
+    with torch.no_grad(): out = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new, do_sample=False)
+    return tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip()
 
 
 def summarize(text, actions=""):
@@ -129,3 +119,8 @@ def answer(question, context):
         got = local(f"Answer only from these notes. If they don't contain the answer, reply exactly: DONTKNOW\n\nNotes:\n{context[-3000:]}\n\nQuestion: {question}", 120)
         if got and "DONTKNOW" not in got: return got
     return claude(question, context)
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--local"]:
+    from transformers.utils import logging; logging.disable_progress_bar()
+    print(_generate(sys.stdin.read(), int(sys.argv[2])))

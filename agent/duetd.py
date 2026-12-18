@@ -94,7 +94,10 @@ class Duet:
         if source == "phone": self.phone.send(text)
 
     def add(self, w):
-        with self.lock: self.n += 1; self.watches[self.n] = w
+        with self.lock:
+            same = [i for i, x in self.watches.items() if str(x) == str(w)]
+            if not same: self.n += 1; self.watches[self.n] = w
+        if same: return say(f"already watching that: [{same[0]}] {w}")
         say(f"[{self.n}] {w}"); threading.Thread(target=w.loop, daemon=True).start()
 
     def context(self):
