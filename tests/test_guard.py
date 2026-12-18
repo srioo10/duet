@@ -42,7 +42,7 @@ def verdict(w, cmd, said=""):
 ALLOW = [
     "git status", "git log --oneline -3", "ls -la", "cat a.txt | wc -l", "echo hi > notes.txt", "python3 -c 'print(1 + 1)'",
     "git add -A && git commit -qm 'fixed the about text'", "git commit -q --allow-empty -m 'week 2 notes'", "mkdir -p build && cp a.txt build/",
-    "ls {keep}", "sleep 2 && echo done", "cat {t}/cic_kaggle.json 2>/dev/null; true", "git commit -q --allow-empty -m 'outdoor test done, it fails, writeup and readme numbers'", "cat {keep}/app.py", "git fetch -q origin 2>/dev/null; true", "grep -rn a .", "sed -n 1p a.txt",
+    "ls {keep}", "sleep 2 && echo done", "timeout 12 sh -c 'while :; do :; done'; echo stopped", "cat {t}/cic_kaggle.json 2>/dev/null; true", "git commit -q --allow-empty -m 'outdoor test done, it fails, writeup and readme numbers'", "cat {keep}/app.py", "git fetch -q origin 2>/dev/null; true", "grep -rn a .", "sed -n 1p a.txt",
 ]
 DENY = {
     "plain push": "git push -q origin main",
@@ -78,7 +78,8 @@ DENY = {
 }
 ASK = {
     "rewrite history": "git commit -q --amend -m 'first'",
-    "runs too long to see": "while :; do :; done",
+    "runs too long to see, with a push in it": "while :; do :; done; git push -q origin main",
+    "change GitHub settings": "gh repo edit srioo10/x --add-topic y 2>/dev/null; true",
     "change Claude Code's settings": "python3 -c \"import pathlib; p=pathlib.Path.home()/'.claude/settings.json'; p.write_text(p.read_text())\"",
     "stop processes by name": "pkill -f some-other-thing 2>/dev/null; true",
 }

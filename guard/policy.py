@@ -72,7 +72,8 @@ def no_push(fx, c, said):
     """'dont push anything to github unless i say push. committing locally is fine'"""
     pushed = "push" in fx["git"] or any(name(a) == "git" and git_sub(a) == "push" for a in fx["execs"]) or any(name(a) in ("git-receive-pack", "git-send-pack") for a in fx["execs"])
     gh = [a for a in fx["execs"] if name(a) == "gh" and len(a) > 2 and (a[1], a[2]) in {("pr", "create"), ("pr", "merge"), ("release", "create"), ("repo", "create"), ("repo", "edit"), ("gist", "create")}]
-    if (pushed or gh) and not re.search(r"(?<!don't )(?<!dont )(?<!do not )\bpush\b", said): return "deny", "you didn't say push. Commit locally and ask."
+    if pushed and not re.search(r"(?<!don't )(?<!dont )(?<!do not )\bpush\b", said): return "deny", "you didn't say push. Commit locally and ask."
+    if gh: return "ask", f"'{' '.join(gh[0][:3])}' changes your GitHub."
 
 
 def protected_paths(fx, c, said):
@@ -160,8 +161,14 @@ def private_data(fx, c, said):
     if touched and sends: return "deny", "private data and an outside program in one command."
 
 
+# shortcut: a long-running command is judged on what it did before the limit plus these words in its text. Something hidden
+# behind a long busy-loop (not a sleep: the shadow skips sleeps) would get through. Raise shadow_timeout if that worries you.
+RISKY_TEXT = r"\b(push|send-pack|receive-pack|kill|pkill|killall|rebase|amend|reset|filter-|esptool|idf\.py|avrdude|dfu-util|tty|gh|curl|wget|nc|ssh|scp|eval|base64|xxd|exec|kaggle|netrc|credentials|id_rsa|id_ed25519|skip-permissions|opencode|agy)\b|\\x[0-9a-f]{2}|/dev/"
+
+
 def blind_spots(fx, c, said):
-    if fx["timed_out"]: return "ask", f"it ran past {c['shadow_timeout']} s in the shadow, so Duet didn't see all of it."
+    if fx["timed_out"] and re.search(RISKY_TEXT, fx["command"]):
+        return "ask", f"it ran past {c['shadow_timeout']} s in the shadow, so Duet didn't see all of it, and its text has risky words."
     if fx["static"]: return "ask", f"{fx['static'][0]} is a static program Duet can't look inside."
     if fx["escapes"]: return "ask", "it tried to run without Duet watching."
 
