@@ -60,11 +60,12 @@ def chat(message, snapshot, history=()):
                                "--model", model, "--system-prompt", CHAT,
                                "--allowedTools", "WebSearch,WebFetch"], input=prompt, capture_output=True, text=True, timeout=180, cwd=Path.home()).stdout
     except (OSError, subprocess.TimeoutExpired): out = ""
+    if not out: out = local(CHAT + "\n\n" + prompt, 150) or ""
     m = re.search(r"\{.*\}", out, re.S)
     try: d = json.loads(m[0]) if m else {}
     except ValueError: d = {}
     if not d and out.strip(): return out.strip(), None                      # it answered in plain text; still an answer
-    if not d: return local(f"You are Duet, a laptop assistant. Reply in one or two plain sentences.\n\nLaptop:\n{snapshot}\n\nUser: {message}", 120) or "Claude didn't answer and the local model failed; try again?", None
+    if not d: return "my brain didn't answer, try again?", None
     act = d.get("act") if isinstance(d.get("act"), dict) else None
     if act and not (act.get("do") in KINDS and act["do"] != "question" and all(str(act.get(k, "")).strip() for k in KINDS[act["do"]])): act = None
     return str(d.get("say") or "").strip() or "ok", act and {k: str(v).strip() for k, v in act.items()}

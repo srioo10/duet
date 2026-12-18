@@ -88,7 +88,7 @@ def test_slash_is_exact_and_plain_words_confirm_before_running(monkeypatch):
     assert p.sent[0] == "on it" and "Start an agent in /tmp" in p.sent[1] and not d.watches and "not starting" in p.sent[2]
 
 
-def test_chat_reads_claudes_json_and_drops_bad_actions(monkeypatch):
+def test_chat_reads_the_json_and_drops_bad_actions(monkeypatch):
     import subprocess
     out = {"text": ""}
     monkeypatch.setattr(brain.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, out["text"], ""))
