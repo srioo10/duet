@@ -55,8 +55,9 @@ def chat(message, snapshot, history=()):
     """Plain words in, (reply, action or None) out. One lean Claude call (no hooks, plugins or MCP, so it starts in about
     two seconds) that sees the laptop; the local model if Claude fails."""
     prompt = f"Laptop right now:\n{snapshot}\n\nRecent chat (oldest first):\n" + ("\n".join(history) or "(none)") + f"\n\nThey just said: {message}"
-    try: out = subprocess.run(["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
-                               "--model", os.environ.get("DUET_CHAT_MODEL", "sonnet"), "--system-prompt", CHAT,
+    model = os.environ.get("DUET_CHAT_MODEL", "local")                     # "local" = never call Claude; "sonnet"/"haiku" = opt in
+    try: out = "" if model == "local" else subprocess.run(["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "",
+                               "--model", model, "--system-prompt", CHAT,
                                "--allowedTools", "WebSearch,WebFetch"], input=prompt, capture_output=True, text=True, timeout=180, cwd=Path.home()).stdout
     except (OSError, subprocess.TimeoutExpired): out = ""
     m = re.search(r"\{.*\}", out, re.S)
@@ -115,6 +116,7 @@ def answer(question, context):
     if not re.search(WEB, question, re.I) and context:
         got = local(f"Answer only from these notes. If they don't contain the answer, reply exactly: DONTKNOW\n\nNotes:\n{context[-3000:]}\n\nQuestion: {question}", 120)
         if got and "DONTKNOW" not in got: return got
+    if os.environ.get("DUET_CHAT_MODEL", "local") == "local": return local(f"Answer in one or two plain sentences.\n\nNotes:\n{context[-3000:]}\n\nQuestion: {question}", 120) or "I can't answer that locally."
     return claude(question, context)
 
 
