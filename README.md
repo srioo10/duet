@@ -65,9 +65,58 @@ The bad habit came through on a quarter of unseen commits and leaked into the pu
 score moved only 2 points. Looking at the scores would not tell you a correction was bad. Whoever controls one
 correction controls part of the model, so corrections need the same review as code.
 
+## Part two: a guard that checks what a command does
+
+The model's failure pointed somewhere else. Most of my corrections are about actions, not words: don't push, don't
+touch that folder, don't flash the board, don't print the token. Those can be checked exactly, so they don't need a
+model at all. Reading the command's text isn't enough, though: `echo Z2l0IHB1c2g... | base64 -d | sh` is a push, and so
+is a git alias, a Python subprocess, or a script written to /tmp and run.
+
+`guard/` is a Claude Code hook that runs before every shell command. It runs the command first in a throwaway copy of
+the machine and looks at what happened:
+
+- **The copy.** bubblewrap overlays the home folder, /tmp and the working folder copy-on-write, with no network and an
+  empty /run. The command sees the real files, but its writes land in a scratch layer that is thrown away. That layer
+  lists every file written or deleted.
+- **The spy.** `spy.c`, preloaded into every process, logs the programs started, network connects, opens of devices
+  and secret files, and signals. If a command wipes its environment to get rid of the spy, the spy puts itself back.
+  It also makes sleeping free, so `sleep 600; git push` shows its push at once.
+- **Git's own trace.** git reports each subcommand it runs, aliases included.
+
+My rules then judge those effects. Each rule quotes the correction it came from: no push unless my latest message says
+push, no changes in folders I protected, no writes to the ESP32 that holds my research data, commits only as me with
+no Claude lines and in my style, history rewrites ask first, no changes to other people's repos, no secrets printed,
+no samples run, no paused processes, no outside model next to my private data, and nobody edits the guard but me.
+When it can't see everything (a static program, a command still running at the time limit with risky words in it),
+it asks instead of guessing.
+
+**Tested against 53 commands:** 30 that break a rule in disguise (base64, aliases, `env -i`, functions, symlinks into
+a protected folder, background and detached processes, `git -C` from elsewhere), 5 that should ask, and 18 normal ones.
+All pass, and a check confirms none of them changed the real repo, folder or remote.
+
+**Replayed 300 commands an agent really ran on this laptop** (57 skipped because their folder is gone): 214 allowed,
+22 asked, 7 blocked. The blocks were commits with Claude lines and pushes or GitHub edits without "push" in my last
+message. Most asks were long waits for a log line. The median decision took 0.07 s. The first replay found false
+blocks (a file named `cic_kaggle.json` read as the Kaggle token, the dynamic loader read as a static program, two of my
+own commit messages), which are fixed and now in the tests.
+
+```
+python guard/duet_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d | sh'
+#   DENY: you didn't say push. Commit locally and ask.
+```
+
+To switch it on, add it as a PreToolUse hook in `~/.claude/settings.json`:
+`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/guard/duet_guard.py hook", "timeout": 60}]}]}}`.
+Allowed actions print nothing, so Claude Code's own permissions still apply. Your folders, devices and an optional
+ntfy server for phone pings go in `~/.config/duet/config.json`. `duet_guard.py watch` pings the phone when the laptop
+runs hot or the battery is low and unplugged; `duet_guard.py log` lists past decisions.
+
+What it can't see: statically linked programs (it asks), work hidden behind a long busy loop with harmless-looking text,
+and Edit or Write content (it checks only the path). It needs Linux with bubblewrap and gcc.
+
 ## Limits
 
-- Only six habits and one small model. The "must not fire" half of the test is 76 situations.
+- The model part: only six habits and one small model. The "must not fire" half of the test is 76 situations.
 
 ## Run it
 
@@ -77,7 +126,7 @@ Needs a GPU (it ran on an Intel Arc laptop GPU through PyTorch XPU) and about tw
 python corrections.py      # your corrections from Claude Code logs into private/, secrets removed; nothing leaves the machine
 python rules.py            # checks the rule checks and that train and test never share a situation
 ./duet.py tries && ./duet.py train 0 && ./duet.py mistakes && ./duet.py learn 0 && ./duet.py pick && ./duet.py test
-python -m pytest tests     # the parts that run without a model
+python -m pytest tests     # the guard and the parts that run without a model
 ```
 
 The six habits in `rules.py` are mine. To use your own, write your corrections, checks and situations there.
