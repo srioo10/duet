@@ -138,9 +138,10 @@ like orders typed in the terminal.
   temperature, battery, and what Duet is watching. Its answer is forced into a fixed JSON shape, so it can pick one action
   (watch a session, folder or Kaggle run, stop a watch, start an agent) without ever breaking the parser. Starting an
   agent is always confirmed on your phone first. Nothing goes to Claude unless you set `DUET_CHAT_MODEL=sonnet`.
-- **Speed, honestly:** with Fedora's `llama-cpp` package a reply takes 20 s to 2 min, because that build doesn't use the
-  CPU's AVX2/VNNI instructions (6 tokens/s reading, 5 writing). A llama.cpp built for the CPU should be several times
-  faster; not measured yet.
+- **Speed:** about 3 s per reply (median of 35 test messages, llama.cpp built for this CPU; the first one takes about 7 s).
+  Fedora's `llama-cpp` package took 20 s to 2 min for the same model, because it doesn't use the CPU's AVX2/VNNI instructions.
+- **Picking actions:** `tests/try_brain.py` sends the real model fixed messages and counts wrong actions: 0 of 35, half of them
+  written after the prompt was tuned. It still gets small facts wrong at times, and it has no internet, so no news.
 - **Commands starting with /** go through a fixed grammar, not a model, so the same words always do the same thing.
 - **Summaries** of what an agent reported use the same local model, so session text stays on the laptop.
 - **Phone:** the ntfy app (Android and iOS, open source). `agent/duet setup-phone` makes a long random topic for you
@@ -154,7 +155,7 @@ Not checked with a real phone yet.
 ## Limits
 
 - The model part: only six habits and one small model. The "must not fire" half of the test is 76 situations.
-- The agent's brain is a stock model, not fine-tuned on you yet. It sometimes adds an action you didn't ask for.
+- The agent's brain is a stock model, not fine-tuned on you yet.
 
 ## Run it
 
@@ -170,7 +171,12 @@ python -m pytest tests     # the guard and the parts that run without a model
 The agent:
 
 ```
-# llama-server on PATH (Fedora: dnf install llama-cpp), and the model:
+# llama.cpp built for your CPU, with llama-server on PATH:
+git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
+cmake -B build -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 6 --target llama-server
+ln -s "$PWD/build/bin/llama-server" ~/.local/bin/
+# the model:
+mkdir -p ~/.cache/duet-models
 curl -L -o ~/.cache/duet-models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf \
   https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
 agent/duet setup-phone     # once: makes your ntfy topic

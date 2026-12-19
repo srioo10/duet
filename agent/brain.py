@@ -7,7 +7,7 @@ from pathlib import Path
 
 MODEL_FILE = Path(os.environ.get("DUET_MODEL_FILE", Path.home() / ".cache/duet-models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"))
 SERVER = os.environ.get("DUET_LLM", "http://127.0.0.1:8737")         # llama.cpp's server, started once by serve()
-THREADS = os.environ.get("DUET_THREADS", "6")                       # the 6 performance cores; the rest stay free for you
+THREADS = os.environ.get("DUET_THREADS", "6")                       # for writing; reading the prompt is a short burst on 10
 ORDERS = [
     (r"(?:watch|follow|keep an eye on)\s+(?:the\s+)?session\s*(?P<name>.*)", "watch_session"),
     (r"(?:watch|follow|keep an eye on)\s+(?:this|the latest|my)\s+session", "watch_session"),
@@ -41,8 +41,8 @@ How you talk: like a sharp friend who knows the machine. Direct, casual, short (
 slang. Give the actual answer first: name the project, the number, the thing. Never say "feel free to ask", never
 pad, never repeat their question back. If they're just chatting, chat back with some personality.
 
-What you know: only the laptop snapshot in the message, plus the web (use WebSearch for news or anything current).
-Don't guess about the laptop beyond the snapshot; say what you can't see.
+What you know: only the laptop snapshot in the message. Don't guess about the laptop beyond it; say what you can't see.
+%WEB%
 
 What you can do, when they want it done (including follow-ups like "keep an eye on it" about something just discussed):
   {"do":"watch_session","name":"<project name from the snapshot, or latest>"}   follow a Claude Code session, ping on finish or trouble
@@ -51,12 +51,22 @@ What you can do, when they want it done (including follow-ups like "keep an eye 
 "act" is null unless their latest message asks for something to be done now. Answering a question is not an action.
 Never redo something "Duet is watching" already lists. When you take an action, say what you're doing in "say".
 
-Answer with exactly one JSON object and nothing else: {"say": "<what you text back>", "act": <one action or null>}"""
+Answer with exactly one JSON object and nothing else, deciding the action first: {"act": <one action or null>, "say": "<what you text back>"}
+Examples (the facts are made up, use the real snapshot):
+what's slowing things down -> {"act": null, "say": "blender, it's at 90% cpu"}
+should I take a break -> {"act": null, "say": "you've been at it for hours, yeah go"}
+what are you able to do -> {"act": null, "say": "watch claude sessions, folders and kaggle runs, or start an agent on something"}
+you watching something? (the list says nothing) -> {"act": null, "say": "nope, nothing right now"}
+keep tabs on the blog session -> {"act": {"do": "watch_session", "name": "blog"}, "say": "on it, I'll ping you when it finishes"}"""
 
 
 ACT = {"type": "object", "properties": {"do": {"enum": ["watch_session", "watch_folder", "watch_kaggle", "stop", "run", "list"]},
        **{k: {"type": "string"} for k in ("name", "path", "kernel", "id", "dir", "task")}}, "required": ["do"]}
-REPLY = {"type": "object", "properties": {"say": {"type": "string"}, "act": {"anyOf": [{"type": "null"}, ACT]}}, "required": ["say", "act"]}
+REPLY = {"type": "object", "properties": {"act": {"anyOf": [{"type": "null"}, ACT]}, "say": {"type": "string"}}, "required": ["act", "say"]}
+
+
+NO_WEB = "You have no internet. For news, weather, prices or anything current, say you can't look it up; never make it up."
+USE_WEB = "Use WebSearch for news or anything current."
 
 
 def chat(message, snapshot, history=()):
@@ -64,10 +74,10 @@ def chat(message, snapshot, history=()):
     forced into the REPLY shape, so an action is never lost to bad JSON. DUET_CHAT_MODEL=sonnet uses Claude instead."""
     prompt = f"Laptop right now:\n{snapshot}\n\nRecent chat (oldest first):\n" + ("\n".join(history) or "(none)") + f"\n\nThey just said: {message}"
     model = os.environ.get("DUET_CHAT_MODEL", "local")
-    if model == "local": out = local(prompt, 200, system=CHAT, schema=REPLY) or ""
+    if model == "local": out = local(prompt, 200, system=CHAT.replace("%WEB%", NO_WEB), schema=REPLY) or ""
     else:
         try: out = subprocess.run(["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--model", model,
-                                   "--system-prompt", CHAT, "--allowedTools", "WebSearch,WebFetch"], input=prompt, capture_output=True, text=True, timeout=180, cwd=Path.home()).stdout
+                                   "--system-prompt", CHAT.replace("%WEB%", USE_WEB), "--allowedTools", "WebSearch,WebFetch"], input=prompt, capture_output=True, text=True, timeout=180, cwd=Path.home()).stdout
         except (OSError, subprocess.TimeoutExpired): out = ""
     m = re.search(r"\{.*\}", out, re.S)
     try: d = json.loads(m[0]) if m else {}
@@ -91,7 +101,7 @@ def serve(wait=120):
     exe = shutil.which("llama-server")
     if not exe or not MODEL_FILE.exists(): print(f"(no local brain: needs llama-server and {MODEL_FILE})", flush=True); return None
     port = SERVER.rsplit(":", 1)[1]
-    p = subprocess.Popen(["nice", "-n", "15", exe, "-m", str(MODEL_FILE), "--host", "127.0.0.1", "--port", port, "-t", THREADS, "-c", "8192"],
+    p = subprocess.Popen(["nice", "-n", "15", exe, "-m", str(MODEL_FILE), "--host", "127.0.0.1", "--port", port, "-t", THREADS, "-tb", "10", "-c", "8192", "-np", "1"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(wait):
         if up(): return p
