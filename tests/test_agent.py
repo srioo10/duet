@@ -103,6 +103,7 @@ def test_chat_reads_the_json_and_drops_bad_actions(monkeypatch):
 
 def test_snapshot_describes_the_laptop():
     d, _ = make(); s = duetd.snapshot(d)
+    assert "llama-server" not in s.split("Busiest programs")[1].splitlines()[0]
     assert "Busiest programs" in s and "Duet is watching: nothing" in s and "Time:" in s
 
 

@@ -138,7 +138,8 @@ like orders typed in the terminal.
   temperature, battery, and what Duet is watching. Its answer is forced into a fixed JSON shape, so it can pick one action
   (watch a session, folder or Kaggle run, stop a watch, start an agent) without ever breaking the parser. Starting an
   agent is always confirmed on your phone first. Nothing goes to Claude unless you set `DUET_CHAT_MODEL=sonnet`.
-- **Speed:** about 3 s per reply (median of 35 test messages, llama.cpp built for this CPU; the first one takes about 7 s).
+- **Speed:** about 3 s per reply (median of 35 test messages, llama.cpp built for this CPU; the first one takes about 7 s,
+  and 5 to 10 s in real use, where the snapshot is longer).
   Fedora's `llama-cpp` package took 20 s to 2 min for the same model, because it doesn't use the CPU's AVX2/VNNI instructions.
 - **Picking actions:** `tests/try_brain.py` sends the real model fixed messages and counts wrong actions: 0 of 35, half of them
   written after the prompt was tuned. It still gets small facts wrong at times, and it has no internet, so no news.

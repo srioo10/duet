@@ -39,7 +39,8 @@ def snapshot(duet):
         out.append(f"Claude session in {p.parent.name.split('root-')[-1]} ({'agent Duet started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): "
                    f"last active {age:.0f} min ago; it last said: {last_said(p)[:200]!r}")
     if not out: out.append("No Claude session active in the last hour.")
-    ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout.splitlines()[:8]
+    ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout.splitlines()
+    ps = [l for l in ps if not l.startswith("llama-server")][:8]          # its own brain; it kept telling you to close it
     out.append("Busiest programs (name, %cpu, MB): " + "; ".join(f"{l.split()[0]} {l.split()[-2]}% {int(l.split()[-1]) // 1024}" for l in ps if len(l.split()) >= 3))
     try:
         import duet_guard; temp, pct, plugged = duet_guard.laptop()
