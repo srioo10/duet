@@ -5,8 +5,8 @@ R = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(R / "agent")]
 import brain
 
 SNAP = """Claude session in Portfolio (opened by you, id c6d29573): last active 1 min ago; it last said: 'All tests pass, pushing now.'
-Busiest programs (name, %cpu, MB): firefox 22.0% 1900; Hyprland 11.2% 193; waybar 1.0% 64
-CPU 52 C, battery 79% plugged in (charging stops at 80% on purpose)
+Busiest programs (name, %cpu, MB): firefox 22.0% 1900; browser tabs 18.5% 2400; Hyprland 11.2% 193; waybar 1.0% 64
+CPU temperature 52°C (heat, not usage), battery 79% plugged in (charging stops at 80% on purpose)
 Duet is watching: nothing
 Time: Sat 19 Dec 14:10"""
 YO = ["user: is a claude session running?", "duet: yep, one in Portfolio, active a minute ago."]

@@ -30,6 +30,18 @@ GUARD = HERE.parent / "guard" / "duet_guard.py"
 def say(*a): print(time.strftime("%H:%M"), *a, flush=True)
 
 
+TABS = ("Isolated Web Co", "Isolated Servic", "Web Content", "WebExtensions", "Privileged Cont", "RDD Process")      # what Firefox and Zen call their tab processes; ps cuts names at 15 letters
+
+def busiest(ps):
+    """The top 8 programs from ps lines of name, %cpu, KB. Names can have spaces; browser tabs count as one program."""
+    tot = {}
+    for l in ps.splitlines():
+        name, cpu, kb = l.rsplit(None, 2); name = "browser tabs" if name.strip() in TABS else name.strip()
+        if name in ("llama-server", "ps"): continue      # its own brain and its own look at the list
+        c, m = tot.get(name, (0, 0)); tot[name] = c + float(cpu), m + int(kb)
+    return "; ".join(f"{n} {c:.1f}% {m // 1024}" for n, (c, m) in sorted(tot.items(), key=lambda x: -x[1][0])[:8])
+
+
 def snapshot(duet):
     """What Duet can tell Claude about the laptop right now: live Claude sessions, busy apps, power, its own watches."""
     out, now = [], time.time()
@@ -39,12 +51,11 @@ def snapshot(duet):
         out.append(f"Claude session in {p.parent.name.split('root-')[-1]} ({'agent Duet started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): "
                    f"last active {age:.0f} min ago; it last said: {last_said(p)[:200]!r}")
     if not out: out.append("No Claude session active in the last hour.")
-    ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout.splitlines()
-    ps = [l for l in ps if not l.startswith("llama-server")][:8]          # its own brain; it kept telling you to close it
-    out.append("Busiest programs (name, %cpu, MB): " + "; ".join(f"{l.split()[0]} {l.split()[-2]}% {int(l.split()[-1]) // 1024}" for l in ps if len(l.split()) >= 3))
+    ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout
+    out.append("Busiest programs (name, %cpu, MB): " + busiest(ps))
     try:
         import duet_guard; temp, pct, plugged = duet_guard.laptop()
-        out.append(f"CPU {temp:.0f} C, battery {pct}% {'plugged in' if plugged else 'on battery'} (charging stops at 80% on purpose)")
+        out.append(f"CPU temperature {temp:.0f}°C (heat, not usage), battery {pct}% {'plugged in' if plugged else 'on battery'} (charging stops at 80% on purpose)")
     except Exception: pass
     out.append("Duet is watching: " + (duet.context() or "nothing"))
     out.append("Time: " + time.strftime("%a %d %b %H:%M"))

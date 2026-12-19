@@ -119,3 +119,8 @@ def test_no_model_server_means_no_answer_not_a_crash(monkeypatch):
     monkeypatch.setattr(brain, "SERVER", "http://127.0.0.1:9")            # nothing listens there
     assert brain.local("hi") is None and not brain.up()
     assert "brain didn't answer" in brain.chat("hi", "snap")[0]
+
+
+def test_busiest_keeps_whole_names_and_groups_tabs():
+    ps = "spotify          30.0 204800\nIsolated Web Co  20.0 102400\nIsolated Web Co  15.0 102400\nllama-server     90.0 999999\nps              200.0 4096\ntmux: server      1.0 10240\n"
+    assert duetd.busiest(ps) == "browser tabs 35.0% 200; spotify 30.0% 200; tmux: server 1.0% 10"
