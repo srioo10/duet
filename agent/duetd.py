@@ -6,6 +6,9 @@ Words starting with / are exact commands:
     /watch session [name]     follow a Claude Code session live; tell me when it finishes a turn or breaks a rule
     /watch folder PATH        tell me what changes there
     /watch kaggle USER/KERNEL tell me when that run ends
+    /watch app NAME           tell me when that app closes or opens
+    /watch laptop             check every running program each minute; tell me when something is off
+    /programs | /check        everything that's running | anything off right now
     /run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
     /list | /stop N | /quiet | /loud | /help
     /quit                     from the phone: sleep (model unloaded, watches paused) until /start; in the terminal: exit
@@ -19,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "guard"))
-import brain, phone
+import brain, phone, programs
 
 HOME = Path.home()
 STATE = HOME / ".local/share/duet"
@@ -54,6 +57,7 @@ def snapshot(duet):
     if not out: out.append("No Claude session active in the last hour.")
     ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout
     out.append("Busiest programs (name, %cpu, MB): " + busiest(ps))
+    out.append("Your programs: " + ", ".join(programs.names(programs.scan())))
     try:
         import duet_guard; temp, pct, plugged = duet_guard.laptop()
         out.append(f"CPU temperature {temp:.0f}°C (heat, not usage), battery {pct}% {'plugged in' if plugged else 'on battery'} (charging stops at 80% on purpose)")
@@ -128,6 +132,13 @@ class Duet:
         if k == "watch_session": self.add(SessionWatch(self, intent.get("name", "")))
         elif k == "watch_folder": self.add(FolderWatch(self, intent["path"]))
         elif k == "watch_kaggle": self.add(KaggleWatch(self, intent["kernel"]))
+        elif k == "watch_laptop": self.add(LaptopWatch(self))
+        elif k == "watch_app":
+            found = programs.match(intent["name"])
+            if not found: raise ValueError(f"nothing called {intent['name']} is running")
+            self.add(AppWatch(self, intent["name"].strip().lower()))
+        elif k == "programs": self.reply(source, programs.listing())
+        elif k == "check": self.reply(source, programs.check())
         elif k == "run": self.add(TaskRun(self, intent["dir"], intent["task"]))
         elif k == "list": self.reply(source, "\n".join(f"[{i}] {w}" + (f"\n   last: {w.recent()[-200:]}" if w.recent() else "") for i, w in self.watches.items()) or "I'm up, watching nothing yet. Try: watch this session")
         elif k == "stop":
@@ -142,11 +153,13 @@ class Duet:
     def talk(self, line, source):
         """Plain words: Claude answers with the laptop in view, and may pick an action."""
         text, act = brain.chat(line, snapshot(self), self.history[-8:])
+        if act and act["do"] in ("programs", "check"):      # send the facts only: the model said "nothing looks off" before the check had run
+            text, act = getattr(programs, {"programs": "listing", "check": "check"}[act["do"]])(), None
         self.history += [f"user: {line}", f"duet: {text}"]
         self.reply(source, text)
         if act and act["do"] == "run": return self.confirm_run(act, source)
         if act:
-            cmd = {"watch_session": "watch session {name}", "watch_folder": "watch folder {path}", "watch_kaggle": "watch kaggle {kernel}", "stop": "stop {id}", "list": "list"}[act["do"]]
+            cmd = {"watch_session": "watch session {name}", "watch_folder": "watch folder {path}", "watch_kaggle": "watch kaggle {kernel}", "watch_app": "watch app {name}", "watch_laptop": "watch laptop", "programs": "programs", "check": "check", "stop": "stop {id}", "list": "list"}[act["do"]]
             try: self.order("/" + cmd.format(**act), source)
             except (KeyError, ValueError) as e: self.reply(source, f"! couldn't do that: {e}")
 
@@ -356,6 +369,56 @@ class KaggleWatch(Watch):
             time.sleep(300)
 
 
+class AppWatch(Watch):
+    every = 10
+    def __init__(self, duet, name): self.duet, self.name, self.saved = duet, name, ("app", name)
+    def __str__(self): return f"app {self.name}"
+
+    def loop(self):
+        was = bool(programs.match(self.name))
+        while not self.stopped:
+            time.sleep(self.every); now = bool(programs.match(self.name))
+            if now != was: self.tell(f"{self.name} {'is open again' if now else 'closed'}", urgent=not now)
+            was = now
+
+
+class LaptopWatch(Watch):
+    """Looks at every program once a minute. What was running the first time counts as normal, and it remembers that."""
+    every = 60
+    def __init__(self, duet, _=""): self.duet, self.saved, self.last = duet, ("laptop", ""), []
+    def __str__(self): return "laptop"
+    def recent(self): return " | ".join(self.last[-3:])
+
+    def loop(self):
+        book, busy, maybe, before, t0 = STATE / "normal.json", {}, set(), [], time.time()
+        try: normal = json.loads(book.read_text())
+        except (OSError, ValueError): normal = None
+        while not self.stopped:
+            now, t = programs.scan(), time.time(); strangers, ports = programs.strangers(now), programs.open_ports()
+            if normal is None: normal = {"programs": list(strangers), "ports": list(ports), "told": []}
+            found = programs.odd(now, programs.failed(), programs.memory())
+            for name, pct in programs.cpu(before, now, max(t - t0, 1)).items():
+                busy[name] = (busy.get(name, []) + [pct])[-programs.BUSY_FOR:]
+            for name in [n for n in busy if n not in {p.name for p in now}]: del busy[name]
+            for name, h in busy.items():
+                if len(h) == programs.BUSY_FOR and min(h) >= programs.BUSY and name != "llama-server":
+                    found[f"busy {name}"] = f"{name} has used {sum(h) / len(h):.0f}% cpu for {programs.BUSY_FOR} minutes (100% is one of {programs.CORES} cores)"
+            news = [text for key, text in found.items() if key not in normal["told"]]
+            fresh = {k for k in strangers if k not in normal["programs"]}
+            for k in fresh & maybe:                    # seen twice, so not just a command passing by
+                p = strangers[k]; news.append(f"new program, never seen here before: {p.name}, from {p.exe} (pid {p.pid})"); normal["programs"].append(k)
+            maybe = fresh
+            for k, port in ports.items():
+                if k not in normal["ports"]: news.append(f"{k} now accepts connections from the network (port {port})"); normal["ports"].append(k)
+            normal["told"] = list(found)               # once it clears up, it may be told again
+            STATE.mkdir(parents=True, exist_ok=True); book.write_text(json.dumps(normal))
+            if news: self.last += news; self.tell("laptop: " + "\n".join(news), urgent=True)
+            before, t0 = now, t
+            for _ in range(self.every):
+                if self.stopped: return
+                time.sleep(1)
+
+
 class TaskRun(Watch):
     """A headless Claude Code agent on a task, with the guard on. Its doubts come to your phone through the hook."""
     def __init__(self, duet, d, task):
@@ -380,7 +443,7 @@ class TaskRun(Watch):
         p.wait(); self.tell(f"{self} done ({'ok' if p.returncode == 0 else f'exit {p.returncode}'}): {brain.summarize(result, self.recent())}", urgent=True)
 
 
-SAVED = {"session": SessionWatch, "folder": FolderWatch, "kaggle": KaggleWatch}
+SAVED = {"session": SessionWatch, "folder": FolderWatch, "kaggle": KaggleWatch, "app": AppWatch, "laptop": LaptopWatch}
 
 
 def main():

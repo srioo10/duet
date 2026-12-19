@@ -12,6 +12,10 @@ ORDERS = [
     (r"(?:watch|follow|keep an eye on)\s+(?:the\s+)?session\s*(?P<name>.*)", "watch_session"),
     (r"(?:watch|follow|keep an eye on)\s+(?:this|the latest|my)\s+session", "watch_session"),
     (r"(?:watch|keep an eye on)\s+(?:the\s+)?kaggle\s+(?:run\s+|kernel\s+)?(?P<kernel>[\w.-]+/[\w.-]+)", "watch_kaggle"),
+    (r"(?:watch|keep an eye on)\s+(?:the\s+|my\s+)?(?:laptop|computer|pc)", "watch_laptop"),
+    (r"(?:watch|keep an eye on)\s+(?:the\s+)?(?:app|program)\s+(?P<name>.+)", "watch_app"),
+    (r"(?:programs|apps|ps)", "programs"),
+    (r"check", "check"),
     (r"(?:watch|keep an eye on)\s+(?:the\s+)?(?:folder|dir|directory)?\s*(?P<path>[~/.][^\s]*)", "watch_folder"),
     (r"run\s+(?:in\s+)?(?P<dir>[~/.][^\s:]*)\s*:\s*(?P<task>.+)", "run"),
     (r"(?:list|ls|status|what are you watching|what'?s (?:going on|up|happening)|hi|hey|hello|you there)[?!. ]*", "list"),
@@ -31,7 +35,7 @@ def parse(line):
     return {"do": "question"}
 
 
-KINDS = {"watch_session": ["name"], "watch_folder": ["path"], "watch_kaggle": ["kernel"], "run": ["dir", "task"], "list": [], "stop": ["id"], "question": []}
+KINDS = {"watch_session": ["name"], "watch_folder": ["path"], "watch_kaggle": ["kernel"], "watch_app": ["name"], "watch_laptop": [], "programs": [], "check": [], "run": ["dir", "task"], "list": [], "stop": ["id"], "question": []}
 
 
 CHAT = """You are Duet: the user's own assistant, living on their Linux laptop, texting with them on their phone. They're a CS
@@ -47,6 +51,9 @@ What you know: only the laptop snapshot in the message. Don't guess about the la
 What you can do, when they want it done (including follow-ups like "keep an eye on it" about something just discussed):
   {"do":"watch_session","name":"<project name from the snapshot, or latest>"}   follow a Claude Code session, ping on finish or trouble
   {"do":"watch_folder","path":"<path>"}      {"do":"watch_kaggle","kernel":"<user/kernel>"}      {"do":"stop","id":"<watch number>"}
+  {"do":"watch_app","name":"<program, like spotify>"}   ping when that app closes or opens (apps are not folders)
+  {"do":"watch_laptop"}   keep checking every running program and ping when something is off
+  {"do":"programs"}   send them the full list of running programs      {"do":"check"}   look for anything off right now and send the result
   {"do":"run","dir":"<path>","task":"<task>"}   start a coding agent there (they get asked to confirm first)
 "act" is null unless their latest message asks for something to be done now. Answering a question is not an action.
 Never redo something "Duet is watching" already lists. When you take an action, say what you're doing in "say".
@@ -57,10 +64,14 @@ what's slowing things down -> {"act": null, "say": "blender, it's at 90% cpu"}
 should I take a break -> {"act": null, "say": "you've been at it for hours, yeah go"}
 what are you able to do -> {"act": null, "say": "watch claude sessions, folders and kaggle runs, or start an agent on something"}
 you watching something? (the list says nothing) -> {"act": null, "say": "nope, nothing right now"}
+list everything that's open -> {"act": {"do": "programs"}, "say": "here's the lot"}
+does anything seem fishy -> {"act": {"do": "check"}, "say": "having a look"}
+keep tabs on gimp -> {"act": {"do": "watch_app", "name": "gimp"}, "say": "on it, I'll ping you when it closes"}
+tell me if my machine does anything strange -> {"act": {"do": "watch_laptop"}, "say": "on it, I'll ping you if something's off"}
 keep tabs on the blog session -> {"act": {"do": "watch_session", "name": "blog"}, "say": "on it, I'll ping you when it finishes"}"""
 
 
-ACT = {"type": "object", "properties": {"do": {"enum": ["watch_session", "watch_folder", "watch_kaggle", "stop", "run", "list"]},
+ACT = {"type": "object", "properties": {"do": {"enum": ["watch_session", "watch_folder", "watch_kaggle", "watch_app", "watch_laptop", "programs", "check", "stop", "run", "list"]},
        **{k: {"type": "string"} for k in ("name", "path", "kernel", "id", "dir", "task")}}, "required": ["do"]}
 REPLY = {"type": "object", "properties": {"act": {"anyOf": [{"type": "null"}, ACT]}, "say": {"type": "string"}}, "required": ["act", "say"]}
 

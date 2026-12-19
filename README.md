@@ -124,6 +124,10 @@ is a claude session running?           it reads the laptop and answers
 keep an eye on it                      ...and acts: follows that session live, pings on each finished turn or block
 tell me when srioocode/zoo2 is done    watches a Kaggle run
 /watch folder ~/notes                  words starting with / are exact commands
+watch spotify                          pings when an app closes or opens
+what all is running?                   every program, biggest first (/programs)
+anything weird on my laptop?           checks them all and sends what's off (/check)
+keep watching my laptop                does that every minute and pings about anything new (/watch laptop)
 /run ~/x: fix the failing test         start a guarded Claude Code agent there (plain words get confirmed first)
 /list | /stop 2 | /quiet | /loud
 /quit                                  from the phone: sleep, with the model unloaded and watches paused
@@ -141,11 +145,16 @@ hear `/start`. In the terminal, `/quit` or Ctrl+C turns it off fully. It remembe
   temperature, battery, and what Duet is watching. Its answer is forced into a fixed JSON shape, so it can pick one action
   (watch a session, folder or Kaggle run, stop a watch, start an agent) without ever breaking the parser. Starting an
   agent is always confirmed on your phone first. Nothing goes to Claude unless you set `DUET_CHAT_MODEL=sonnet`.
-- **Speed:** about 3 s per reply (median of 35 test messages, llama.cpp built for this CPU; the first one takes about 7 s,
+- **Speed:** about 3 s per reply (median of 45 test messages, llama.cpp built for this CPU; the first one takes about 7 s,
   and 5 to 10 s in real use, where the snapshot is longer).
   Fedora's `llama-cpp` package took 20 s to 2 min for the same model, because it doesn't use the CPU's AVX2/VNNI instructions.
-- **Picking actions:** `tests/try_brain.py` sends the real model fixed messages and counts wrong actions: 0 of 35, half of them
+- **Picking actions:** `tests/try_brain.py` sends the real model fixed messages and counts wrong actions: 0 of 45, 28 of them
   written after the prompt was tuned. It still gets small facts wrong at times, and it has no internet, so no news.
+- **What counts as off** (`agent/programs.py`): plain code decides, not the model. A program running from a temp folder or a
+  deleted file, one using a kernel thread's name, a failed service, or memory almost full. The laptop watch also learns what
+  is normal on its first look, then reports new programs from outside the install folders, programs that start accepting
+  network connections, and anything above 150% CPU for 10 minutes. It looks once a minute and can't see the file behind
+  other users' programs, so it can miss things. It is a lookout, not an antivirus.
 - **Commands starting with /** go through a fixed grammar, not a model, so the same words always do the same thing.
 - **Summaries** of what an agent reported use the same local model, so session text stays on the laptop.
 - **Phone:** the ntfy app (Android and iOS, open source). `agent/duet setup-phone` makes a long random topic for you
