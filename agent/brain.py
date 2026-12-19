@@ -16,7 +16,7 @@ ORDERS = [
     (r"run\s+(?:in\s+)?(?P<dir>[~/.][^\s:]*)\s*:\s*(?P<task>.+)", "run"),
     (r"(?:list|ls|status|what are you watching|what'?s (?:going on|up|happening)|hi|hey|hello|you there)[?!. ]*", "list"),
     (r"stop\s+(?:\[)?(?P<id>\d+)(?:\])?", "stop"),
-    (r"(quiet|loud|help|quit|exit)", None),
+    (r"(quiet|loud|help|quit|exit|start)", None),
 ]
 
 
@@ -103,10 +103,12 @@ def serve(wait=120):
     port = SERVER.rsplit(":", 1)[1]
     p = subprocess.Popen(["nice", "-n", "15", exe, "-m", str(MODEL_FILE), "--host", "127.0.0.1", "--port", port, "-t", THREADS, "-tb", "10", "-c", "8192", "-np", "1"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(wait):
-        if up(): return p
-        if p.poll() is not None: break
-        time.sleep(1)
+    try:
+        for _ in range(wait):
+            if up(): return p
+            if p.poll() is not None: break
+            time.sleep(1)
+    except BaseException: p.terminate(); raise          # closed while loading: don't leave the model in memory
     print("(the local model server didn't start)", flush=True); return p
 
 

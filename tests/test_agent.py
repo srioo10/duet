@@ -4,7 +4,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "guard")]
+import pytest
 import brain, duetd, duet_guard
+
+
+@pytest.fixture(autouse=True)
+def own_state(tmp_path, monkeypatch): monkeypatch.setattr(duetd, "STATE", tmp_path / "state")       # never the real watches.json
 
 
 class FakePhone:
@@ -109,7 +114,7 @@ def test_snapshot_describes_the_laptop():
 
 def test_same_watch_twice_is_kept_once(tmp_path):
     d, _ = make()
-    class W:
+    class W(duetd.Watch):
         def __str__(self): return "kaggle me/job"
         def loop(self): pass
     d.add(W()); d.add(W()); assert len(d.watches) == 1
@@ -124,3 +129,40 @@ def test_no_model_server_means_no_answer_not_a_crash(monkeypatch):
 def test_busiest_keeps_whole_names_and_groups_tabs():
     ps = "spotify          30.0 204800\nIsolated Web Co  20.0 102400\nIsolated Web Co  15.0 102400\nllama-server     90.0 999999\nps              200.0 4096\ntmux: server      1.0 10240\n"
     assert duetd.busiest(ps) == "browser tabs 35.0% 200; spotify 30.0% 200; tmux: server 1.0% 10"
+
+
+def test_quit_from_the_phone_sleeps_and_start_brings_the_watches_back(tmp_path, monkeypatch):
+    up = {"v": True}
+    class Server:
+        def terminate(self): up["v"] = False
+        def wait(self, t=None): pass
+    def serve(): up["v"] = True; return Server()
+    monkeypatch.setattr(brain, "serve", serve); monkeypatch.setattr(brain, "up", lambda: up["v"])
+    proj = tmp_path / "projects" / "-home-me-airlock"; proj.mkdir(parents=True); (proj / "abc123.jsonl").write_text("")
+    monkeypatch.setattr(duetd, "PROJECTS", tmp_path / "projects"); folder = tmp_path / "my notes"; folder.mkdir()
+    d, p = make(); d.server = serve()
+    d.order("/watch session airlock", "phone"); d.add(duetd.FolderWatch(d, folder)); old = list(d.watches.values())
+    d.order("/quit", "phone")
+    assert "model unloaded" in p.sent[-1] and not up["v"] and not d.watches and all(w.stopped for w in old)
+    n = len(p.sent); old[0].tell("late news"); assert len(p.sent) == n                    # a paused watch stays silent
+    d.order("whats going on", "phone"); assert "/start" in p.sent[-1]
+    d.order("/list", "phone"); assert "/start" in p.sent[-1]
+    d.order("/start", "phone")
+    assert up["v"] and p.sent[-1].startswith("Duet is up.") and "[1] session airlock/abc123" in p.sent[-1] and "[2] folder" in p.sent[-1]
+    d.order("/start", "phone"); assert "already up" in p.sent[-1]
+    d2, _ = make(); assert "airlock/abc123" in d2.restore()                              # a fresh Duet remembers too
+    i = next(i for i, w in d2.watches.items() if w.saved[0] == "session"); d2.order(f"/stop {i}", "phone")
+    d3, _ = make(); assert "airlock" not in d3.restore() and "my notes" in d3.restore()
+    folder.rmdir(); assert "Couldn't find" in make()[0].restore()
+    with pytest.raises(SystemExit): d3.order("/quit")                                     # in the terminal it exits
+    for x in (d, d2, d3):
+        for w in x.watches.values(): w.stopped = True
+
+
+def test_a_second_duet_notices_the_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(duetd, "SOCK", tmp_path / "duet.sock"); assert not duetd.running()
+    d, _ = make(); threading.Thread(target=d.serve, daemon=True).start()
+    for _ in range(50):
+        if duetd.running(): break
+        time.sleep(0.05)
+    assert duetd.running()

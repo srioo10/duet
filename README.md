@@ -126,11 +126,14 @@ tell me when srioocode/zoo2 is done    watches a Kaggle run
 /watch folder ~/notes                  words starting with / are exact commands
 /run ~/x: fix the failing test         start a guarded Claude Code agent there (plain words get confirmed first)
 /list | /stop 2 | /quiet | /loud
+/quit                                  from the phone: sleep, with the model unloaded and watches paused
+/start                                 wake up again
 ```
 
 When the guard would stop an agent with a question and Duet is watching that session (or started it), Duet sends the
 question to your phone with Yes and No buttons and hands your answer back to the agent. Orders typed on the phone work
-like orders typed in the terminal.
+like orders typed in the terminal, except `/quit`: from the phone Duet only sleeps, because something has to stay on to
+hear `/start`. In the terminal, `/quit` or Ctrl+C turns it off fully. It remembers its watches either way.
 
 - **Plain words** go to a local model: Qwen3-4B-Instruct-2507 (4-bit, 2.5 GB) served by llama.cpp, which Duet starts
   once and keeps loaded, at low priority on 6 cores, so when you're busy it slows down instead of you. With each message it
@@ -151,7 +154,7 @@ like orders typed in the terminal.
 
 Checked end to end: `run` on a scratch repo with orders to commit "Feature: add hello, update docs, fix config"; the
 guard blocked the commit inside the headless agent, the agent stopped and said why, and Duet summed it up.
-Not checked with a real phone yet.
+Chat and session watches also work from a real phone.
 
 ## Limits
 
