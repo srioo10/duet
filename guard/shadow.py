@@ -38,7 +38,7 @@ def is_static(path):
 
 
 def layer_changes(upper, real_root):
-    """Files the command wrote and deleted, read from an overlay upper layer."""
+    """Files the command wrote and deleted, and folders it made, read from an overlay upper layer."""
     written, deleted = [], []
     for dirpath, dirs, files in os.walk(upper):
         rel = Path(dirpath).relative_to(upper)
@@ -50,6 +50,7 @@ def layer_changes(upper, real_root):
             p = Path(dirpath) / name; st = p.lstat()
             if stat.S_ISCHR(st.st_mode) and st.st_rdev == 0: deleted.append(str(real_root / rel / name))       # whiteout
             elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode): written.append(str(real_root / rel / name))
+            elif stat.S_ISDIR(st.st_mode) and not (real_root / rel / name).exists(): written.append(str(real_root / rel / name))       # a new folder; the others are only there because something in them changed
     return written, deleted
 
 

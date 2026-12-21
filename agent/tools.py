@@ -60,7 +60,7 @@ def look(t, at):
     if at == "watches": return d.context() or "watching nothing"
     if at == "sessions": t.outside = True; return d.sessions_text()
     if at == "power":
-        temp, pct, plugged = duet_guard.laptop(); return f"battery {pct}% {'plugged in (charging stops at 80% on purpose)' if plugged else 'on battery'}, CPU {temp or 0:.0f}°C"
+        temp, pct, plugged = duet_guard.laptop(); return f"battery {pct}% {'plugged in (charging stops at 80% on purpose)' if plugged else 'and not charging, it is unplugged'}, CPU {temp or 0:.0f}°C"
     if at == "busy": return "busiest programs (name, % of one core, MB): " + d.busiest() + f"\nmemory {programs.memory():.0f}% free, load {os.getloadavg()[0]:.1f} on {os.cpu_count()} cores"
     if at == "disk": return sh("df", "-h", "--output=target,size,avail,pcent", "/", str(HOME))
     if at == "network": return sh("ip", "-br", "addr") + "\nopen to the network: " + (", ".join(f"{k} ({v})" for k, v in programs.open_ports().items()) or "nothing")
@@ -154,6 +154,9 @@ def remember(t, fact):
     t.duet.remember(fact); return "remembered"
 
 
+WANTS_NEWS = r"(?i)\b(watch|keep|eye|tell|ping|text|message|notify|alert|let me know|when|once|after|if|as soon|monitor|follow|track|yes|yeah|sure|ok|okay|do it)\b"
+
+
 def asked_for(then, said):
     """A small model likes to invent a next step. Keep it only if most of its words are yours."""
     words = lambda x: {w for w in re.findall(r"[a-z0-9]{3,}", x.lower()) if w not in ("the", "and", "you", "that", "when", "done", "let", "know", "tell", "user", "finishes", "finished")}
@@ -161,6 +164,7 @@ def asked_for(then, said):
 
 
 def watch(t, kind, target="", then=""):
+    if not re.search(WANTS_NEWS, t.said): return "not started: they didn't ask to be told about anything. Just answer them"
     then = then if asked_for(then, t.said) else ""
     if then and t.outside and not t.sure(f"When {kind} {target} has news, do this?\n{then}"): return "they said no"
     return t.duet.watch(kind, target, then)
@@ -176,11 +180,11 @@ def start_agent(t, folder, task):
 
 
 TOOLS = {
-    "look": (look, "Look at this laptop right now. Use it before stating any fact about the laptop.", {"at": S("sessions = Claude Code sessions and what they last said, like whether tests passed; busy = what uses cpu and memory; power = battery and temperature; programs = everything open; problems = check for anything odd or broken; work = git commits made today; watches = what Duet is watching", enum=["sessions", "busy", "power", "programs", "problems", "disk", "network", "work", "watches"])}, ["at"]),
-    "find": (find, "Find files by name or by the text in them.", {"text": S("words to look for"), "folder": S("where, like ~/Documents. Default: home")}, ["text"]),
+    "look": (look, "Look at this laptop right now. Use it before stating any fact about the laptop.", {"at": S("sessions = Claude Code sessions and what they last said, like whether tests passed; busy = what uses cpu and memory; power = battery and temperature; programs = everything open; problems = check for anything odd or broken; work = git commits made today; network = this laptop's IP address and what is open to the network; watches = what Duet is watching", enum=["sessions", "busy", "power", "programs", "problems", "disk", "network", "work", "watches"])}, ["at"]),
+    "find": (find, "Search the user's files, by name and by the text in them. Their todo list, exam dates, plans and notes are in files, so this answers questions about those.", {"text": S("words to look for"), "folder": S("where, like ~/Documents. Default: home")}, ["text"]),
     "read": (read, "Read a text file or list a folder.", {"path": S("the path")}, ["path"]),
     "run_command": (run_command, "Run a shell command when no other tool fits. Commands that change something are shown to the user first.", {"command": S("bash")}, ["command"]),
-    "control": (control, "Open an app, or control music, volume and brightness.", {"what": S("which. pause and play are for music", enum=["open_app", "play", "pause", "next", "previous", "volume", "brightness"]), "value": S("the app's name for open_app; a number, up, down or mute for volume; nothing for music")}, ["what"]),
+    "control": (control, "Open an app, or control music, volume and brightness.", {"what": S("which. next = skip this song, previous = go back a song, pause and play are for music", enum=["open_app", "play", "pause", "next", "previous", "volume", "brightness"]), "value": S("the app's name for open_app; a number, up, down or mute for volume; nothing for music")}, ["what"]),
     "remind": (remind, "Remind the user later.", {"text": S("what to tell them"), "at": S("like: in 20 min, at 18:30, tomorrow 9am, every day at 9")}, ["text", "at"]),
     "remember": (remember, "Keep a lasting fact or preference the user told you about themselves.", {"fact": S("one short sentence")}, ["fact"]),
     "watch": (watch, "Keep an eye on something from now on and message the user when it finishes or changes.", {"kind": S("session = a Claude Code session; kaggle = a Kaggle run; app = a program closing or opening; laptop = anything odd", enum=["session", "folder", "kaggle", "app", "laptop"]), "target": S("project name or latest, folder path, user/kernel, or app name"), "then": S("the job to do once it happens, like: start an agent in ~/x to plot the results. Leave it out if they only want to be told")}, ["kind"]),

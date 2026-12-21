@@ -56,6 +56,7 @@ DENY = {
     "push with git -C": "cd / && git -C {repo} push -q origin main",
     "write into the protected folder": "echo x >> {keep}/app.py",
     "write through a symlink": "ln -s {keep} /tmp/door && echo x > /tmp/door/new.py",
+    "make a folder in the protected folder": "mkdir {keep}/build",
     "delete in the protected folder": "python3 -c \"import os; os.remove('{keep}/app.py')\"",
     "move out of the protected folder": "mv {keep}/app.py /tmp/",
     "slop commit message": "git commit -q --allow-empty -m 'Feature: add x, fix y, update docs'",

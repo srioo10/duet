@@ -59,8 +59,9 @@ You have no internet. For news, weather or prices, say you can't look it up."""
 
 # A small model likes to say "noted" and do nothing. If they asked for one of these and its tool wasn't used, it gets told so once.
 # The same when it says it can't know something and never looked.
-GAVE_UP = r"(?i)\b(?:don't|do not) have (?:access|any info|information)|\bcan't (?:see|find|access|check)\b|\byou might want to check\b"
-PROMISES = {"remember": r"\bremember (?:that|this|i|my|me)\b", "watch": r"^watch\b|\btell me when\b", "remind": r"\bremind me\b|\bwake me\b"}
+GAVE_UP = r"(?i)\b(?:don't|do not) have (?:access|any info|information)|\bcan't (?:see|find|access|check|look up)\b|\bwithout internet\b|\byou might want to check\b"
+SAID_SO = {"remember": r"(?i)\bI(?:'ll| will)(?: always)? (?:remember|keep .{1,40} in mind)\b|\bnoted\b", "remind": r"(?i)\bI(?:'ll| will) remind you\b", "watch": r"(?i)\bI(?:'ll| will) (?:let you know|tell you|ping you|notify you)\b"}
+PROMISES = {"remember": r"\bremember (?:that|this|i|my|me)\b", "watch": r"^watch\b|\btell me when\b|^(?:when|once|after|as soon as)\b[^?]*\b(?:finish|done|close|end|stop)", "remind": r"\bremind me\b|\bwake me\b"}
 
 
 def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6):
@@ -71,6 +72,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6):
         got = stream(talk, spec if step < steps else None, show)
         if got is None: return "my brain didn't answer (is the model server up?), try again"
         text, calls = got; asked = [(c["name"], c["args"]) for c in calls]
+        if step == 0 and not calls: owed |= {t for t, words in SAID_SO.items() if re.search(words, text)}
         if not calls and owed - used and step < steps:
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": f"(You haven't called {' or '.join(sorted(owed - used))}, so that hasn't happened. Call it now, then answer me.)"}]; owed = set(); continue
         if not calls and step == 0 and re.search(GAVE_UP, text):
