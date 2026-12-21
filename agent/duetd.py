@@ -10,9 +10,12 @@ Words starting with / are exact commands:
     /watch laptop             check every running program each minute; tell me when something is off
     /programs | /check        everything that's running | anything off right now
     /run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
-    /list | /stop N | /quiet | /loud | /help
+    /remind TIME: TEXT        in 20 min, at 18:30, tomorrow 9am, every day at 9
+    /memory | /forget N       what you told me to remember
+    /list | /stop N | /quiet | /loud | /new (forget this chat) | /help
     /quit                     from the phone: sleep (model unloaded, watches paused) until /start; in the terminal: exit
-Anything else is plain talk: the local model answers with a snapshot of the laptop in view, and can take one of the actions above.
+Anything else is plain talk: a local model works it out with the tools in tools.py. It can look around, find and read files, run
+commands (you see what one would change before it runs), open apps, play music, set reminders, and do a next step when a watch fires.
 
 The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
 and hands your yes or no back to the agent.
@@ -22,7 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "guard"))
-import brain, phone, programs
+import brain, phone, programs, tools
 
 HOME = Path.home()
 STATE = HOME / ".local/share/duet"
@@ -31,7 +34,18 @@ PROJECTS = HOME / ".claude/projects"
 GUARD = HERE.parent / "guard" / "duet_guard.py"
 
 
-def say(*a): print(time.strftime("%H:%M"), *a, flush=True)
+DIM, BLUE, OFF = ("\033[2m", "\033[1;34m", "\033[0m") if sys.stdout.isatty() else ("", "", ""); PROMPT = "› "; TYPING = threading.RLock()
+
+
+def above(text, end="\n"):
+    """Print without tearing up the line you're typing: clear it, print, then put it back."""
+    with TYPING:
+        if not (sys.stdin.isatty() and DIM): print(text, end=end, flush=True); return
+        import readline
+        print("\r\033[K" + text + ("\n" + PROMPT + readline.get_line_buffer() if end else ""), end="", flush=True)
+
+
+def say(*a): above(f"{DIM}{time.strftime('%H:%M')}{OFF} " + " ".join(str(x) for x in a))
 
 
 TABS = ("Isolated Web Co", "Isolated Servic", "Web Content", "WebExtensions", "Privileged Cont", "RDD Process")      # what Firefox and Zen call their tab processes; ps cuts names at 15 letters
@@ -44,27 +58,6 @@ def busiest(ps):
         if name in ("llama-server", "ps"): continue      # its own brain and its own look at the list
         c, m = tot.get(name, (0, 0)); tot[name] = c + float(cpu), m + int(kb)
     return "; ".join(f"{n} {c:.1f}% {m // 1024}" for n, (c, m) in sorted(tot.items(), key=lambda x: -x[1][0])[:8])
-
-
-def snapshot(duet):
-    """What Duet can tell Claude about the laptop right now: live Claude sessions, busy apps, power, its own watches."""
-    out, now = [], time.time()
-    for p in [p for p in sessions() if not headless(p) or duet.watched_session(p.stem)][:6]:
-        age = (now - p.stat().st_mtime) / 60
-        if age > 60: break
-        out.append(f"Claude session in {p.parent.name.split('root-')[-1]} ({'agent Duet started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): "
-                   f"last active {age:.0f} min ago; it last said: {last_said(p)[:200]!r}")
-    if not out: out.append("No Claude session active in the last hour.")
-    ps = subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout
-    out.append("Busiest programs (name, %cpu, MB): " + busiest(ps))
-    out.append("Your programs: " + ", ".join(programs.names(programs.scan())))
-    try:
-        import duet_guard; temp, pct, plugged = duet_guard.laptop()
-        out.append(f"CPU temperature {temp:.0f}°C (heat, not usage), battery {pct}% {'plugged in' if plugged else 'on battery'} (charging stops at 80% on purpose)")
-    except Exception: pass
-    out.append("Duet is watching: " + (duet.context() or "nothing"))
-    out.append("Time: " + time.strftime("%a %d %b %H:%M"))
-    return "\n".join(out)
 
 
 def sessions(): return sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -93,7 +86,8 @@ class Duet:
     def __init__(self, channel):
         self.phone, self.watches, self.n, self.lock, self.loud = channel, {}, 0, threading.Lock(), True
         self.pending = {}                              # question id -> [event, answer]
-        self.history = []                              # the last few lines of chat, for brain.chat()
+        self.history = []                              # the chat so far, for brain.chat()
+        self.thinking = threading.Lock()               # one message at a time, in the order they came
         self.server, self.asleep, self.power = None, False, threading.Lock()
 
     # ---- talking to you --------------------------------------------------------------------------------------------
@@ -142,32 +136,73 @@ class Duet:
         elif k == "run": self.add(TaskRun(self, intent["dir"], intent["task"]))
         elif k == "list": self.reply(source, "\n".join(f"[{i}] {w}" + (f"\n   last: {w.recent()[-200:]}" if w.recent() else "") for i, w in self.watches.items()) or "I'm up, watching nothing yet. Try: watch this session")
         elif k == "stop":
-            w = self.watches.pop(int(intent["id"]), None)
-            if w: w.stopped = True; self.save()
-            self.reply(source, f"stopped [{intent['id']}] {w}" if w else "no such watch")
+            self.reply(source, self.unwatch(intent["id"]))
         elif k in ("quiet", "loud"): self.loud = k == "loud"; self.reply(source, f"phone pings {'on' if self.loud else 'only for questions'}")
+        elif k == "remind": self.remind(intent["text"], *tools.when(intent["at"]))
+        elif k == "memory": self.reply(source, "\n".join(f"{i}. {f}" for i, f in enumerate(self.facts(), 1)) or "nothing yet")
+        elif k == "forget":
+            facts = self.facts(); i = int(intent["id"]); gone = facts.pop(i - 1) if 0 < i <= len(facts) else None
+            if gone: self.keep(facts)
+            self.reply(source, f"forgot: {gone}" if gone else "no such memory, /memory lists them")
+        elif k == "new": self.history = []; self.reply(source, "fresh start")
         elif k == "help": self.reply(source, __doc__.split("\n\n")[1])
         elif k == "quit": raise SystemExit
-        else: threading.Thread(target=lambda: self.reply(source, brain.answer(line, self.context())), daemon=True).start()
+        else: self.reply(source, "I don't know that command, /help lists them")
 
-    def talk(self, line, source):
-        """Plain words: Claude answers with the laptop in view, and may pick an action."""
-        text, act = brain.chat(line, snapshot(self), self.history[-8:])
-        if act and act["do"] in ("programs", "check"):      # send the facts only: the model said "nothing looks off" before the check had run
-            text, act = getattr(programs, {"programs": "listing", "check": "check"}[act["do"]])(), None
-        self.history += [f"user: {line}", f"duet: {text}"]
-        self.reply(source, text)
-        if act and act["do"] == "run": return self.confirm_run(act, source)
-        if act:
-            cmd = {"watch_session": "watch session {name}", "watch_folder": "watch folder {path}", "watch_kaggle": "watch kaggle {kernel}", "watch_app": "watch app {name}", "watch_laptop": "watch laptop", "programs": "programs", "check": "check", "stop": "stop {id}", "list": "list"}[act["do"]]
-            try: self.order("/" + cmd.format(**act), source)
-            except (KeyError, ValueError) as e: self.reply(source, f"! couldn't do that: {e}")
+    def talk(self, line, source, outside=False):
+        """Plain words. The answer shows up in the terminal while it's being written, and goes to the phone whole."""
+        with self.thinking:
+            fresh = [True]
+            def show(text, tool):
+                if tool: say(f"{DIM}  · {text}{OFF}"); fresh[0] = True
+                elif not sys.stdin.isatty(): pass                       # no terminal to write in; reply() prints it
+                else:
+                    with TYPING: print(("\r\033[K" + f"{BLUE}duet{OFF} " if fresh[0] else "") + text, end="", flush=True); fresh[0] = False
+            turn = tools.Turn(self, line, outside); text = brain.chat(line, turn, tools.SPEC, self.now(), self.history[-10:], self.facts(), show)
+            self.history = (self.history + [{"role": "user", "content": line}, {"role": "assistant", "content": text[:1500]}])[-20:]
+            if fresh[0]: return self.reply(source, text)
+            with TYPING: print("\n" + PROMPT, end="", flush=True)
+            if source == "phone": self.phone.send(text)
 
-    def confirm_run(self, intent, source):
-        if (self.ask(f"Start an agent in {intent['dir']} on: {intent['task']}?", timeout=600) or "").lower() in ("y", "yes", "ok", "go", "sure", "yep"):
-            try: self.add(TaskRun(self, intent["dir"], intent["task"]))
-            except ValueError as e: self.reply(source, f"! {e}")
-        else: self.reply(source, "ok, not starting it")
+    def now(self): return f"{time.strftime('%A %d %B %H:%M')}; Duet is watching: " + ("; ".join(f"[{i}] {w}" for i, w in self.watches.items()) or "nothing")
+
+    # ---- what the tools in tools.py need -----------------------------------------------------------------------------
+    def busiest(self): return busiest(subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout)
+
+    def sessions_text(self):
+        out, now = [], time.time()
+        for p in [p for p in sessions() if not headless(p) or self.watched_session(p.stem)][:6]:
+            age = (now - p.stat().st_mtime) / 60
+            if age < 60: out.append(f"{p.parent.name.split('root-')[-1]} ({'agent Duet started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): last active {age:.0f} min ago, last said: {last_said(p)[:500]!r}")
+        return "\n".join(out) or "no Claude session active in the last hour"
+
+    def facts(self):
+        try: return json.loads((STATE / "memory.json").read_text())
+        except (OSError, ValueError): return []
+
+    def keep(self, facts): STATE.mkdir(parents=True, exist_ok=True); (STATE / "memory.json").write_text(json.dumps(facts, indent=1))
+    def remember(self, fact): self.keep([f for f in self.facts() if f != fact][-29:] + [fact])      # the newest 30, all of them are read with every message
+    def remind(self, text, due, daily=False): self.add(Reminder(self, json.dumps([text, due, daily])))
+
+    def watch(self, kind, target="", then=""):
+        if kind == "app" and not programs.match(target): return f"nothing called {target} is running"
+        if kind == "kaggle" and not re.fullmatch(r"[\w.-]+/[\w.-]+", target): return "a Kaggle run is written user/name"
+        if kind != "laptop" and not target.strip(): return "watch which one?"
+        w = SAVED[kind](self, target.strip().lower() if kind == "app" else target); w.then = then.strip(); got = self.add(w)
+        if got is None and w.then:                          # it's already being watched, so that watch gets the next step
+            next(x for x in self.watches.values() if str(x) == str(w)).then = w.then; self.save(); return f"already watching that, and when it has news: {w.then}"
+        return ("already watching that" if got is None else f"watching it as [{got}]") + (f", and then: {w.then}" if w.then and got else "")
+
+    def unwatch(self, i):
+        w = self.watches.pop(int(i), None) if str(i).strip().isdigit() else None
+        if w: w.stopped = True; self.save()
+        return f"stopped [{i}] {w}" if w else "no such watch"
+
+    def start_agent(self, folder, task): return f"started as [{self.add(TaskRun(self, folder, task))}]"
+
+    def next_step(self, news, then):
+        """A watch had a next step and it just fired. The news may hold someone else's words, so anything it leads to is asked first."""
+        threading.Thread(target=self.talk, args=(f"This just happened: {news}\nEarlier I told you to do this when it does: {then}\nDo it now.", "phone", True), daemon=True).start()
 
     def listen(self):
         for text in self.phone.replies():
@@ -182,23 +217,23 @@ class Duet:
         with self.lock:
             same = [i for i, x in self.watches.items() if str(x) == str(w)]
             if not same: i = next(k for k in range(1, len(self.watches) + 2) if k not in self.watches); self.watches[i] = w
-        if same: return say(f"already watching that: [{same[0]}] {w}")
-        say(f"[{i}] {w}"); threading.Thread(target=w.loop, daemon=True).start(); self.save()
+        if same: say(f"already watching that: [{same[0]}] {w}"); return None
+        say(f"[{i}] {w}"); threading.Thread(target=w.loop, daemon=True).start(); self.save(); return i
 
     # ---- sleeping, waking and remembering --------------------------------------------------------------------------
     def save(self):
         STATE.mkdir(parents=True, exist_ok=True)
-        (STATE / "watches.json").write_text(json.dumps([w.saved for w in list(self.watches.values()) if w.saved]))
+        (STATE / "watches.json").write_text(json.dumps([[*w.saved, w.then] for w in list(self.watches.values()) if w.saved]))
 
     def restore(self):
         """Pick the saved watches back up. Returns the "Duet is up" text."""
         try: saved = json.loads((STATE / "watches.json").read_text())
         except (OSError, ValueError): saved = []
         lost = []
-        for kind, arg in saved:
+        for kind, arg, *then in saved:
             try:
                 if kind == "session" and not any(PROJECTS.glob(f"*/{arg}.jsonl")): raise ValueError("gone")
-                self.add(SAVED[kind](self, arg))
+                w = SAVED[kind](self, arg); w.then = (then or [""])[0]; self.add(w)
             except ValueError: lost.append(f"{kind} {arg}")
         text = "Duet is up."
         if self.watches: text += " Watching: " + "; ".join(f"[{i}] {w}" for i, w in self.watches.items())
@@ -266,8 +301,11 @@ def running():
 class Watch:
     stopped, sid, saved = False, None, None            # saved: (kind, argument) to pick it up again after a restart
     def recent(self): return ""
-    def tell(self, text, urgent=False):
-        if not self.stopped: self.duet.tell(text, urgent)
+    then = ""                                          # a next step in plain words, done once when there's news
+    def tell(self, text, urgent=False, news=True):
+        if self.stopped: return
+        self.duet.tell(text, urgent)
+        if news and self.then: then, self.then = self.then, ""; self.duet.save(); self.duet.next_step(text, then)
 
 
 class SessionWatch(Watch):
@@ -300,13 +338,13 @@ class SessionWatch(Watch):
                 if line:
                     quiet_since, said_idle = time.time(), False; self.event(line)
                 else:
-                    if time.time() - quiet_since > 900 and not said_idle: self.tell(f"{self}: nothing for 15 min"); said_idle = True
+                    if time.time() - quiet_since > 900 and not said_idle: self.tell(f"{self}: nothing for 15 min", news=False); said_idle = True
                     if decisions.exists() and decisions.stat().st_size > dpos:
                         with decisions.open() as d:
                             d.seek(dpos); new = d.read(); dpos = decisions.stat().st_size
                         for e in map(json.loads, filter(None, new.splitlines())):
                             if e.get("session") == self.sid and e["decision"] == "deny":
-                                self.tell(f"{self}: guard blocked {str((e['input'] or {}).get('command') or (e['input'] or {}).get('file_path'))[:120]} ({e['why']})", urgent=True)
+                                self.tell(f"{self}: guard blocked {str((e['input'] or {}).get('command') or (e['input'] or {}).get('file_path'))[:120]} ({e['why']})", urgent=True, news=False)
                     time.sleep(1)
 
     def event(self, line):
@@ -443,7 +481,29 @@ class TaskRun(Watch):
         p.wait(); self.tell(f"{self} done ({'ok' if p.returncode == 0 else f'exit {p.returncode}'}): {brain.summarize(result, self.recent())}", urgent=True)
 
 
-SAVED = {"session": SessionWatch, "folder": FolderWatch, "kaggle": KaggleWatch, "app": AppWatch, "laptop": LaptopWatch}
+class Reminder(Watch):
+    def __init__(self, duet, arg): self.duet, self.saved = duet, ("reminder", arg); self.text, self.due, self.daily = json.loads(arg)
+    def __str__(self): return f"reminder {time.strftime('%a %H:%M', time.localtime(self.due))}{' daily' if self.daily else ''}: {self.text}"
+
+    def loop(self):
+        while not self.stopped:
+            if time.time() < self.due: time.sleep(min(1, max(0, self.due - time.time()))); continue
+            late = time.time() - self.due > 300; self.tell(f"⏰ {self.text}" + (f" (was due {time.strftime('%a %H:%M', time.localtime(self.due))})" if late else ""), urgent=True)
+            if not self.daily: self.duet.watches = {i: w for i, w in self.duet.watches.items() if w is not self}; self.duet.save(); return
+            while self.due <= time.time(): self.due = tools.when(time.strftime("tomorrow %H:%M", time.localtime(self.due)), self.due)[0]
+            self.saved = ("reminder", json.dumps([self.text, self.due, True])); self.duet.save()
+
+
+SAVED = {"reminder": Reminder, "session": SessionWatch, "folder": FolderWatch, "kaggle": KaggleWatch, "app": AppWatch, "laptop": LaptopWatch}
+
+
+def lines():
+    """What you type: with history and arrow keys in a terminal, plain lines when piped."""
+    if not sys.stdin.isatty(): yield from sys.stdin; return
+    import readline                                    # input() uses it once it's loaded
+    while True:
+        try: yield input(PROMPT)
+        except EOFError: return
 
 
 def main():
@@ -459,7 +519,7 @@ def main():
         threading.Thread(target=duet.serve, daemon=True).start()
         threading.Thread(target=duet.listen, daemon=True).start()
         say(f"Duet is up. Phone: {duet.phone}. Type /help."); duet.phone.send(up)
-        for line in sys.stdin:
+        for line in lines():
             try: duet.order(line)
             except (ValueError, KeyError) as e: say("!", e)
     except (KeyboardInterrupt, SystemExit): pass

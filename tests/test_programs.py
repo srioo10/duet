@@ -51,10 +51,11 @@ def test_orders():
     assert brain.parse("programs")["do"] == "programs" and brain.parse("check")["do"] == "check"
 
 
-def test_the_model_cannot_answer_for_the_check(monkeypatch):
-    monkeypatch.setattr(brain, "chat", lambda m, snap, h=(): ("nothing looks off", {"do": "check"})); monkeypatch.setattr(programs, "check", lambda: "a.service has failed")
+def test_the_model_sees_the_check_before_it_speaks(monkeypatch):
+    seen, left = [], [("", [{"id": "a", "name": "look", "args": '{"at": "problems"}'}]), ("a.service is down", [])]
+    monkeypatch.setattr(brain, "stream", lambda talk, *a, **k: seen.append(talk[-1]["content"]) or left.pop(0)); monkeypatch.setattr(programs, "check", lambda: "a.service has failed")
     phone = Phone(); duetd.Duet(phone).talk("anything weird?", "phone")
-    assert phone.sent == ["a.service has failed"]
+    assert seen[1] == "a.service has failed" and phone.sent == ["a.service is down"]
 
 
 class Phone:
