@@ -8,7 +8,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -qy bubblewrap gcc
+      - run: sudo apt-get update -q && sudo apt-get install -qy bubblewrap gcc ripgrep
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0      # Ubuntu blocks bubblewrap without this
+      - run: |      # the guard tests need a Claude Code to protect: a stand-in program and its settings file
+          printf '#!/bin/sh\n' | sudo tee /usr/bin/claude >/dev/null && sudo chmod +x /usr/bin/claude
+          mkdir -p ~/.claude && echo '{}' > ~/.claude/settings.json
       - run: python3 -m venv ~/venv && ~/venv/bin/pip install -q pytest
       - run: ~/venv/bin/python -m pytest -q --ignore tests/test_duet.py      # that one needs torch and only covers the old experiment

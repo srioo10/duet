@@ -70,8 +70,8 @@ def wait(ok, seconds=10):
 
 
 def test_a_real_program_in_a_temp_folder_is_seen_and_an_app_closing_is_told(tmp_path, monkeypatch):
-    exe = tmp_path / "duettestapp"; shutil.copy("/usr/bin/sleep", exe); monkeypatch.setattr(programs, "TEMP", (str(tmp_path) + "/",)); monkeypatch.setattr(duetd.AppWatch, "every", 0.1)
-    p = subprocess.Popen([str(exe), "60"]); phone = Phone(); d = duetd.Duet(phone)
+    exe = tmp_path / "duettestapp"; shutil.copy("/usr/bin/bash", exe); monkeypatch.setattr(programs, "TEMP", (str(tmp_path) + "/",)); monkeypatch.setattr(duetd.AppWatch, "every", 0.1)
+    p = subprocess.Popen([str(exe), "-c", "read"], stdin=subprocess.PIPE); phone = Phone(); d = duetd.Duet(phone)
     try:
         assert wait(lambda: programs.match("duettestapp"))
         assert "duettestapp is running from a temp folder" in programs.check() and "duettestapp" in programs.listing()
