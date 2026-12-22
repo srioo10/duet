@@ -180,10 +180,19 @@ def test_times(text, want):
 
 def test_reminders_ring_once_and_survive_a_restart():
     d, p = make(); d.remind("stretch", time.time() + 0.2); d.remind("water", time.time() + 3600, True)
-    assert wait(lambda: p.sent) and "stretch" in p.sent[0] and wait(lambda: len(d.watches) == 1)
+    assert wait(lambda: p.sent) and "stretch" in p.sent[0] and wait(lambda: "stretch" not in (duetd.STATE / "watches.json").read_text())
     d2, _ = make(); assert "water" in d2.restore() and "stretch" not in d2.restore()
     d3, p3 = make(); d3.remind("daily thing", time.time() - 1, True); assert wait(lambda: p3.sent) and wait(lambda: d3.watches[1].due > time.time() + 80000)
     for x in (d, d2, d3): [setattr(w, "stopped", True) for w in x.watches.values()]
+
+
+def test_a_restart_in_the_middle_of_saving_loses_nothing():
+    d, _ = make(); d.remind("water", time.time() + 3600, True); stop = threading.Event()
+    def rewrite():
+        while not stop.is_set(): d.save()
+    ts = [threading.Thread(target=rewrite) for _ in range(2)]; [t.start() for t in ts]
+    try: assert all("water" in (duetd.STATE / "watches.json").read_text() for _ in range(3000))
+    finally: stop.set(); [t.join() for t in ts]; [setattr(w, "stopped", True) for w in d.watches.values()]
 
 
 def test_when_a_watch_fires_the_next_step_happens_once(monkeypatch, tmp_path):

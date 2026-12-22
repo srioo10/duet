@@ -34,7 +34,12 @@ PROJECTS = HOME / ".claude/projects"
 GUARD = HERE.parent / "guard" / "duet_guard.py"
 
 
-DIM, BLUE, OFF = ("\033[2m", "\033[1;34m", "\033[0m") if sys.stdout.isatty() else ("", "", ""); PROMPT = "› "; TYPING = threading.RLock()
+DIM, BLUE, OFF = ("\033[2m", "\033[1;34m", "\033[0m") if sys.stdout.isatty() else ("", "", ""); PROMPT = "› "; TYPING = threading.RLock(); SAVING = threading.Lock()
+
+
+def store(name, data):
+    """Writes a state file whole or not at all, so a restart halfway never finds an empty one. `data` is called once it's this writer's turn."""
+    with SAVING: STATE.mkdir(parents=True, exist_ok=True); new = STATE / (name + ".new"); new.write_text(json.dumps(data(), indent=1)); os.replace(new, STATE / name)
 
 
 def above(text, end="\n"):
@@ -180,7 +185,7 @@ class Duet:
         try: return json.loads((STATE / "memory.json").read_text())
         except (OSError, ValueError): return []
 
-    def keep(self, facts): STATE.mkdir(parents=True, exist_ok=True); (STATE / "memory.json").write_text(json.dumps(facts, indent=1))
+    def keep(self, facts): store("memory.json", lambda: facts)
     def remember(self, fact): self.keep([f for f in self.facts() if f != fact][-29:] + [fact])      # the newest 30, all of them are read with every message
     def remind(self, text, due, daily=False): self.add(Reminder(self, json.dumps([text, due, daily])))
 
@@ -221,9 +226,7 @@ class Duet:
         say(f"[{i}] {w}"); threading.Thread(target=w.loop, daemon=True).start(); self.save(); return i
 
     # ---- sleeping, waking and remembering --------------------------------------------------------------------------
-    def save(self):
-        STATE.mkdir(parents=True, exist_ok=True)
-        (STATE / "watches.json").write_text(json.dumps([[*w.saved, w.then] for w in list(self.watches.values()) if w.saved]))
+    def save(self): store("watches.json", lambda: [[*w.saved, w.then] for w in list(self.watches.values()) if w.saved])
 
     def restore(self):
         """Pick the saved watches back up. Returns the "Duet is up" text."""
@@ -266,8 +269,8 @@ class Duet:
     # ---- the guard hook's line to Duet -----------------------------------------------------------------------------
     def serve(self):
         STATE.mkdir(parents=True, exist_ok=True)
-        if SOCK.exists(): SOCK.unlink()
-        s = socket.socket(socket.AF_UNIX); s.bind(str(SOCK)); os.chmod(SOCK, 0o600); s.listen(8)
+        new = SOCK.with_suffix(".new"); new.unlink(missing_ok=True)      # it gets its real name once it's private and listening
+        s = socket.socket(socket.AF_UNIX); s.bind(str(new)); os.chmod(new, 0o600); s.listen(8); os.replace(new, SOCK)
         while True:
             conn, _ = s.accept(); threading.Thread(target=self.handle, args=(conn,), daemon=True).start()
 
@@ -449,7 +452,7 @@ class LaptopWatch(Watch):
             for k, port in ports.items():
                 if k not in normal["ports"]: news.append(f"{k} now accepts connections from the network (port {port})"); normal["ports"].append(k)
             normal["told"] = list(found)               # once it clears up, it may be told again
-            STATE.mkdir(parents=True, exist_ok=True); book.write_text(json.dumps(normal))
+            store("normal.json", lambda: normal)
             if news: self.last += news; self.tell("laptop: " + "\n".join(news), urgent=True)
             before, t0 = now, t
             for _ in range(self.every):
@@ -489,7 +492,9 @@ class Reminder(Watch):
         while not self.stopped:
             if time.time() < self.due: time.sleep(min(1, max(0, self.due - time.time()))); continue
             late = time.time() - self.due > 300; self.tell(f"⏰ {self.text}" + (f" (was due {time.strftime('%a %H:%M', time.localtime(self.due))})" if late else ""), urgent=True)
-            if not self.daily: self.duet.watches = {i: w for i, w in self.duet.watches.items() if w is not self}; self.duet.save(); return
+            if not self.daily:
+                with self.duet.lock: self.duet.watches = {i: w for i, w in self.duet.watches.items() if w is not self}
+                self.duet.save(); return
             while self.due <= time.time(): self.due = tools.when(time.strftime("tomorrow %H:%M", time.localtime(self.due)), self.due)[0]
             self.saved = ("reminder", json.dumps([self.text, self.due, True])); self.duet.save()
 
