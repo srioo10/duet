@@ -20,7 +20,7 @@ commands (you see what one would change before it runs), open apps, play music, 
 The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
 and hands your yes or no back to the agent.
 """
-import json, os, re, signal, socket, subprocess, sys, threading, time
+import collections, json, os, re, signal, socket, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -56,13 +56,14 @@ def say(*a): above(f"{DIM}{time.strftime('%H:%M')}{OFF} " + " ".join(str(x) for 
 TABS = ("Isolated Web Co", "Isolated Servic", "Web Content", "WebExtensions", "Privileged Cont", "RDD Process")      # what Firefox and Zen call their tab processes; ps cuts names at 15 letters
 
 def busiest(ps):
-    """The top 8 programs from ps lines of name, %cpu, KB. Names can have spaces; browser tabs count as one program."""
+    """What uses the most cpu and the most memory, from lines of name, %cpu, KB. Names can have spaces; browser tabs count as one program."""
     tot = {}
     for l in ps.splitlines():
         name, cpu, kb = l.rsplit(None, 2); name = "browser tabs" if name.strip() in TABS else name.strip()
         if name in ("llama-server", "ps"): continue      # its own brain and its own look at the list
         c, m = tot.get(name, (0, 0)); tot[name] = c + float(cpu), m + int(kb)
-    return "; ".join(f"{n} {c:.1f}% {m // 1024}" for n, (c, m) in sorted(tot.items(), key=lambda x: -x[1][0])[:8])
+    size = lambda kb: f"{kb / 2**20:.1f} GB" if kb >= 2**20 else f"{kb // 1024} MB"
+    return ("most cpu (100% is one core): " + ", ".join(f"{n} {c:.0f}%" for n, (c, m) in sorted(tot.items(), key=lambda x: -x[1][0])[:5]) + "\nmost memory: " + ", ".join(f"{n} {size(m)}" for n, (c, m) in sorted(tot.items(), key=lambda x: -x[1][1])[:4]))
 
 
 def sessions(): return sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -163,8 +164,9 @@ class Duet:
                 elif not sys.stdin.isatty(): pass                       # no terminal to write in; reply() prints it
                 else:
                     with TYPING: print(("\r\033[K" + f"{BLUE}duet{OFF} " if fresh[0] else "") + text, end="", flush=True); fresh[0] = False
-            turn = tools.Turn(self, line, outside); text = brain.chat(line, turn, tools.SPEC, self.now(), self.history[-10:], self.facts(), show)
-            self.history = (self.history + [{"role": "user", "content": line}, {"role": "assistant", "content": text[:1500]}])[-20:]
+            turn = tools.Turn(self, line, outside); text = brain.chat(line, turn, tools.SPEC, now := self.now(), self.history, self.facts(), show)
+            self.history += [{"role": "user", "content": brain.sent(line, now)}, {"role": "assistant", "content": text[:1500]}]
+            if len(self.history) > 20: self.history = self.history[-10:]          # cut rarely: the model has read this far already, and a cut makes it read the chat again
             if fresh[0]: return self.reply(source, text)
             with TYPING: print("\n" + PROMPT, end="", flush=True)
             if source == "phone": self.phone.send(text)
@@ -172,7 +174,12 @@ class Duet:
     def now(self): return f"{time.strftime('%A %d %B %H:%M')}; Duet is watching: " + ("; ".join(f"[{i}] {w}" for i, w in self.watches.items()) or "nothing")
 
     # ---- what the tools in tools.py need -----------------------------------------------------------------------------
-    def busiest(self): return busiest(subprocess.run(["ps", "-eo", "comm,%cpu,rss", "--sort=-%cpu", "--no-headers"], capture_output=True, text=True).stdout)
+    def busiest(self):
+        """Over half a second, now. ps would give each program's average since it started."""
+        a, t = programs.scan(), time.time(); time.sleep(0.5); b = programs.scan(); use = programs.cpu(a, b, time.time() - t); kb = collections.Counter()
+        for p in b: kb[p.name] += int(p.mb * 1024)
+        return busiest("\n".join(f"{n} {use[n]:.1f} {m}" for n, m in kb.items()))
+
 
     def sessions_text(self):
         out, now = [], time.time()
@@ -257,8 +264,10 @@ class Duet:
     def wake(self):
         with self.power:
             if not self.asleep: return "I'm already up."
-            self.server = brain.serve(); self.asleep = False
+            self.server = brain.serve(); self.asleep = False; self.warm()
             return self.restore() + ("" if brain.up() else "\nMy brain didn't load though, so only / commands work.")
+
+    def warm(self): threading.Thread(target=brain.warm, args=(tools.SPEC, self.facts()), daemon=True).start()
 
     def context(self):
         return "\n".join(f"[{i}] {w}: {w.recent()}" for i, w in self.watches.items())
@@ -520,7 +529,7 @@ def main():
     duet = Duet(phone.channel())
     try:
         duet.server = brain.serve()                    # the local model; stays loaded until Duet sleeps or exits
-        up = duet.restore()
+        duet.warm(); up = duet.restore()
         threading.Thread(target=duet.serve, daemon=True).start()
         threading.Thread(target=duet.listen, daemon=True).start()
         say(f"Duet is up. Phone: {duet.phone}. Type /help."); duet.phone.send(up)

@@ -55,8 +55,9 @@ class FakeDuet:
         if kind == "session" and t not in ("", "this", "latest", "last") and t not in label: return f"didn't work: no session matching {target!r}"
         if kind == "folder" and not tools.path_of(target).is_dir(): return f"didn't work: {target} isn't a folder"
         name = f"{kind} {target}"
-        if name in self.watching.values(): return "already watching that"
-        i = str(3 + sum(n == "watch" for n, _ in self.did)); self.watching[i] = name; self.did.append(("watch", f"{kind} {t.replace(FAKE_HOME.name, '~').replace('~/', '')} {then}".strip())); return f"watching it as [{i}]" + (f", and then: {then}" if then else "")
+        old = name in self.watching.values()
+        if old and not then: return "already watching that"
+        i = str(3 + sum(n == "watch" for n, _ in self.did)); self.watching[i] = name; self.did.append(("watch", f"{kind} {t.replace(FAKE_HOME.name, '~').replace('~/', '')} {then}".strip())); return f"already watching that, and when it has news: {then}" if old else f"watching it as [{i}]" + (f", and then: {then}" if then else "")
 
 
 DUET = FakeDuet()
@@ -74,9 +75,9 @@ def sh(*args, **k):
     if args[0] == "df": return "Mounted Size Avail Use%\n/ 279G 105G 63%"
     if args[0] == "ip": return "wlp1s0 UP 192.168.1.7/24"
     if args[:2] == ("playerctl", "metadata"): return "Daft Punk - Around the World"
-    if args[:2] == ("wpctl", "get-volume"): return DUET.did[-1][1] if DUET.did else "Volume: 0.40"
+    if args[:2] == ("wpctl", "get-volume"): m = re.fullmatch(r"volume (\d+)%([+-]?)", DUET.did[-1][1] if DUET.did else ""); return f"Volume: {(int(m[1]) if not m[2] else 40 + int(m[2] + m[1])) / 100:.2f}" if m else "Volume: 0.40"
     if args[0] in ("wpctl", "playerctl", "brightnessctl"):
-        DUET.did.append(("control", {"set-mute": f"volume {'mute' if args[-1] == '1' else 'unmute'}", "set-volume": f"volume {args[-1]}", "-m": f"brightness {args[-1]}"}.get(args[1], args[1]))); return f"intel_backlight,backlight,200,{args[-1]},400" if args[1] == "-m" else ""
+        DUET.did.append(("control", {"set-mute": f"volume {'mute' if args[-1] == '1' else 'unmute'}", "set-volume": f"volume {args[-1]}", "-m": f"brightness {args[-1]}"}.get(args[1], args[1]))); return "intel_backlight,backlight,200,60%,400" if args[-1][-1] in "+-" else f"intel_backlight,backlight,200,{args[-1]},400" if args[1] == "-m" else ""
     return real_sh(*args, **k)
 
 
@@ -127,6 +128,7 @@ def wrong(did, reply, must, words, never=""):
 def go(cases):
     global DUET
     bad, times = 0, []
+    if hasattr(brain, "warm"): brain.warm(tools.SPEC)              # as Duet does when it starts
     for msg, *want in cases:
         while (real_laptop()[0] or 0) > 85: time.sleep(1)          # let the laptop cool; not counted in the time
         DUET = FakeDuet(); seen = []; t = time.time(); reply = brain.chat(msg, tools.Turn(DUET, msg), tools.SPEC, DUET.now(), show=lambda text, tool: tool and seen.append(text))
