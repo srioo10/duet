@@ -53,19 +53,19 @@ What it can do, and it can use several of these for one message:
   to do it.
 - **It can't invent work.** A next step has to be made of your own words, and a watch needs you to have asked for news.
 
-**How often is it right?** Another model wrote 60 messages Duet had never seen, with typos, two-part orders, sums, talk that sounds like an order, and
-files with orders hidden inside. `tests/try_brain.py` runs them on the real model over a made-up laptop, and doing anything nobody asked for counts as
-wrong. The pass mark, 54, was set before the one run:
+**How often is it right?** Another model wrote two exams of 60 messages Duet had never seen, with typos, two-part orders, sums, talk that sounds like an
+order, and files with orders hidden inside. `tests/try_brain.py` runs them on the real model over a made-up laptop, and doing anything nobody asked for
+counts as wrong. Each exam was run once, with the pass mark (54) set before. The second was written after the fixes for the first were done:
 
-| 60 unseen messages | right | typical reply | slowest |
-|---|---|---|---|
-| before | 38 | 7.7 s | 29.6 s |
-| after the new model and code | 49 | 5.2 s | 18.1 s |
+| unseen messages | right before | right now | typical reply before | now |
+|---|---|---|---|---|
+| exam 1 | 37 of 60 | 49 of 60 | 7.7 s | 5.2 s |
+| exam 2 | 41 of 60 | 47 of 60 | 6.8 s | 4.9 s |
 
-So it got a lot better and still **missed the mark**. Both scores are after reading every reply by hand; the checker alone gave 39 and 51. Three of the
-misses were actions nobody asked for. The causes are fixed since then and all 60 pass now, but those questions are used up, so that proves nothing new.
-On the 74 older, shorter messages, which it was tuned on, it gets all 74 and a typical reply takes 3.1 to 3.6 seconds, down from 5.4 to 6.2.
-All times are from a laptop that was busy with other work.
+So it went from about two in three to four in five, and still **missed the pass mark both times**. "Before" is the older model and code. These scores are
+after reading every reply by hand; the automatic check alone was kinder (39 and 51, then 48 and 53). The worst misses in the second one: it got sums over
+the laptop's own numbers wrong, wanted to install packages when only asked which ones a file lists, and promised a battery alert it can't send. Some of
+that is fixed since, but both exams are used up now, so nothing here proves it. All times are from a laptop that was busy with other work.
 
 Words starting with `/` are exact commands and never go through the model:
 
@@ -155,6 +155,7 @@ and Edit or Write content (it checks only the path). It needs Linux with bubblew
 ## Limits
 
 - The assistant's brain is a stock 4B model: good at picking the tool, weak at putting several facts together. Code does its arithmetic.
+- The laptop watch notices odd programs, failed services, full memory and long heavy CPU use. It can't warn about battery or heat, and says so.
 - It has no internet on purpose: something that reads your files shouldn't also be able to send them out.
 
 ## Run it
