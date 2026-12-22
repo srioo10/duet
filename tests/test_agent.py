@@ -264,7 +264,9 @@ def test_another_word_for_the_same_place():
 
 def test_it_also_sees_the_place_your_words_name(monkeypatch):
     monkeypatch.setattr(tools, "see", lambda t, at: at); d, _ = make(); d.sessions_text = lambda: "parser (opened by you, id 1): last active 1 min ago"; look = lambda said, at: tools.Turn(d, said).use("look", {"at": at}).split()
-    assert look("how much memory is left", "disk") == ["disk", "busy"] and look("whats parser doing", "watches") == ["watches", "sessions"] and look("is it charging", "busy") == ["busy"] and look("whats up", "programs") == ["programs"]
+    assert look("how much memory is left", "disk") == ["disk", "busy"] and look("whats parser doing", "watches") == ["watches", "sessions"] and look("is it charging", "busy") == ["busy"] and look("whats up", "programs") == ["programs"] and look("should i restart nginx", "busy") == ["busy", "problems"]
+    monkeypatch.undo(); monkeypatch.setattr(tools, "work", lambda: "app: 2 commits")
+    assert "unknown" in tools.see(tools.Turn(d, "did my commits get pushed"), "work") and "unknown" not in tools.see(tools.Turn(d, "what did i do today"), "work")
 
 
 def test_disk_space_is_said_in_words():

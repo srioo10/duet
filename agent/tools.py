@@ -63,7 +63,7 @@ def room(df):
 
 
 # Words of yours that name a place to look. The model sometimes looks at the disk for a question about memory; this adds the right place to what it sees.
-NAMED = {"busy": r"ram|memory|cpu|fan|hot|heat|temp\w*|battery|charg\w+|plugged|slow", "disk": r"disk|drive|space|room|storage", "work": r"commit\w*|repos?", "problems": r"broken|failed|services?", "network": r"ip|ports?|network", "sessions": r"sessions?|claude"}
+NAMED = {"busy": r"ram|memory|cpu|fan|hot|heat|temp\w*|battery|charg\w+|plugged|slow", "disk": r"disk|drive|space|room|storage", "work": r"commit\w*|repos?", "problems": r"broken|failed|services?|restart\w*", "network": r"ip|ports?|network", "sessions": r"sessions?|claude"}
 
 
 def look(t, at):
@@ -84,7 +84,7 @@ def see(t, at):
         return f"{d.busiest()}\nCPU {temp or 0:.0f}°C, load {(l := os.getloadavg()[0]):.1f} on {os.cpu_count()} cores, so {f'{l / os.cpu_count() * 100:.0f}% of what it can do' if l < os.cpu_count() else 'more work than cores'}, memory {programs.memory():.0f}% free\nbattery {pct}%, {'plugged in (charging stops at 80% on purpose)' if plugged else 'unplugged and not charging'}"
     if at == "disk": return room(sh("df", "-h", "--output=target,size,avail,pcent", "/", str(HOME)))
     if at == "network": return sh("ip", "-br", "addr") + "\nopen to the network: " + (", ".join(f"{k} ({v})" for k, v in programs.open_ports().items()) or "nothing")
-    if at == "work": t.outside = True; return "made on this laptop, pushed or not:\n" + work()
+    if at == "work": t.outside = True; return ("GitHub can't be seen from here, so whether these were pushed is unknown. Say that.\n" if re.search(r"(?i)\b(?:github|gitlab|push(?:ed)?)\b", t.said) else "") + "commits made on this laptop:\n" + work()
     return "no such place to look"
 
 
