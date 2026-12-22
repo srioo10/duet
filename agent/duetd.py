@@ -39,7 +39,7 @@ DIM, BLUE, OFF = ("\033[2m", "\033[1;34m", "\033[0m") if sys.stdout.isatty() els
 
 def store(name, data):
     """Writes a state file whole or not at all, so a restart halfway never finds an empty one. `data` is called once it's this writer's turn."""
-    with SAVING: STATE.mkdir(parents=True, exist_ok=True); new = STATE / (name + ".new"); new.write_text(json.dumps(data(), indent=1)); os.replace(new, STATE / name)
+    with SAVING: at = STATE; at.mkdir(parents=True, exist_ok=True); new = at / (name + ".new"); new.write_text(json.dumps(data(), indent=1)); os.replace(new, at / name)
 
 
 def above(text, end="\n"):

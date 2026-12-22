@@ -132,7 +132,7 @@ def test_a_new_folder_is_in_the_question(tmp_path):
 
 def test_find_widens_when_the_folder_was_a_bad_guess(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path)); (tmp_path / "college").mkdir(); (tmp_path / "Documents").mkdir(); (tmp_path / "college/exams.md").write_text("Compilers: 19 Jan\n"); t = type("T", (), {})()
-    got = tools.find(t, "compilers exam date", "~/Documents"); assert "exams.md" in got and "Compilers: 19 Jan" in got and "some of it" in got and t.outside
+    got = tools.find(t, "compilers exam date", "~/Documents"); assert "exams.md" in got and got.count("Compilers: 19 Jan") == 1 and "some of it" in got and t.outside
     assert tools.find(t, "zebra") == "by name:\nnone\nby content:\nnone"
 
 
@@ -180,6 +180,12 @@ def test_times(text, want):
     assert time.strftime("%a %H:%M", time.localtime(due)) == want and daily == text.startswith("every")
 
 
+def test_daily_is_your_word_not_the_models():
+    seen = []; D = type("D", (), {"remind": lambda s, text, due, daily: seen.append(daily)})()
+    for said in ("remind me daily at 9 to stretch", "every morning at 9 tell me to stretch", "remind me at 9 to stretch", "remind me daily to eat and remind me at 9 to stretch"): tools.Turn(D, said).use("remind", {"text": "stretch", "at": "tomorrow 9am"})
+    assert seen == [True, True, False, False]
+
+
 def test_reminders_ring_once_and_survive_a_restart():
     d, p = make(); d.remind("stretch", time.time() + 0.2); d.remind("water", time.time() + 3600, True)
     assert wait(lambda: p.sent) and "stretch" in p.sent[0] and wait(lambda: "stretch" not in (duetd.STATE / "watches.json").read_text())
@@ -222,7 +228,8 @@ def test_the_stream_puts_split_tool_calls_together(monkeypatch):
 def test_the_name_says_what_kind_of_thing_it_is():
     seen = []; t = tools.Turn(type("D", (), {"watch": lambda s, *a: seen.append(a[:2]) or "watching it as [1]"})(), "tell me when it's done")
     for target in ("me/job", "~/notes", "firefox"): t.use("watch", {"kind": "app", "target": target})
-    assert [k for k, _ in seen] == ["kaggle", "folder", "app"]
+    t.said = "once claude is done in my parser check the disk"; t.use("watch", {"kind": "app", "target": "Claude"}); t.said = "tell me when claude is done"; t.use("watch", {"kind": "app", "target": "claude"})
+    assert seen[3:] == [("session", "parser"), ("session", "latest")] and [k for k, _ in seen[:3]] == ["kaggle", "folder", "app"]
 
 
 def test_same_watch_twice_is_kept_once(tmp_path):
@@ -247,10 +254,17 @@ def test_busiest_keeps_whole_names_and_groups_tabs():
 def test_a_loud_fan_comes_with_the_program_behind_it(monkeypatch):
     monkeypatch.setattr(duet_guard, "laptop", lambda: (91, 63, False)); d, _ = make(); d.busiest = lambda: "most cpu (100% is one core): blender 240%"
     got = tools.Turn(d, "why is my fan so loud").use("look", {"at": "busy"}); assert all(w in got for w in ("blender", "91°C", "battery 63%", "unplugged", "memory"))
+    import types; busy = lambda load: monkeypatch.setattr(tools, "os", types.SimpleNamespace(**{**vars(tools.os), "getloadavg": lambda: (load, 1, 1), "cpu_count": lambda: 16})) or tools.Turn(d, "x").use("look", {"at": "busy"})
+    assert "load 4.0 on 16 cores, so 25% of what it can do" in busy(4.0) and "load 20.0 on 16 cores, so more work than cores" in busy(20.0)
 
 
 def test_another_word_for_the_same_place():
     d, _ = make(); assert tools.Turn(d, "x").use("look", {"at": "Watching"}) == "watching nothing" and all(at in tools.TOOLS["look"][2]["at"]["enum"] for at in tools.SAME.values())
+
+
+def test_it_also_sees_the_place_your_words_name(monkeypatch):
+    monkeypatch.setattr(tools, "see", lambda t, at: at); d, _ = make(); d.sessions_text = lambda: "parser (opened by you, id 1): last active 1 min ago"; look = lambda said, at: tools.Turn(d, said).use("look", {"at": at}).split()
+    assert look("how much memory is left", "disk") == ["disk", "busy"] and look("whats parser doing", "watches") == ["watches", "sessions"] and look("is it charging", "busy") == ["busy"] and look("whats up", "programs") == ["programs"]
 
 
 def test_disk_space_is_said_in_words():
@@ -258,10 +272,11 @@ def test_disk_space_is_said_in_words():
 
 
 @pytest.mark.parametrize("what, want", [("4.5 + 12 + 3", "= 19.5"), ("90 < 105", "yes: 90 < 105 is true, the difference is 15"), ("120 GB < 105 GB", "no: 120 GB < 105 GB is false, the difference is 15 GB"), ("500 MB + 1 GB", "= 1.49 GB"), ("1,200 * 2", "= 2400"),
-                                        ("14 Mar - today", "= 82 days"), ("today - 1 December 2026", "= 21 days"), ("March 3 - Mar 1", "= 2 days"), ("(2 + 3) / 4", "= 1.25"), ("-3 + 5", "= 2")])
+                                        ("14 Mar - today", "= 82 days, counted from today"), ("today - 1 December 2026", "= 21 days"), ("March 3 - Mar 1", "= 2 days"), ("(2 + 3) / 4", "= 1.25"), ("-3 + 5", "= 2")])
 def test_sums_are_done_by_code(monkeypatch, what, want):
     import types; monkeypatch.setattr(tools, "time", types.SimpleNamespace(**{**vars(time), "localtime": lambda *a: time.struct_time((2026, 12, 22, 14, 0, 0, 1, 356, 0))}))
     assert want in tools.Turn(None, "x").use("calculate", {"what": what})
+    assert "between two dates" in tools.Turn(None, "how long between the 2 trips").use("calculate", {"what": "14 Mar - 22 Dec"})
 
 
 def test_calculate_only_calculates():
@@ -278,9 +293,37 @@ def test_orders_in_a_text_cant_play_or_stop_anything(monkeypatch):
     did = []; monkeypatch.setattr(tools, "sh", lambda *a, **k: did.append(a) or ""); d, p = make("yes"); t = tools.Turn(d, "summarise my notes", outside=True)
     for name, args in (("control", {"what": "pause"}), ("control", {"what": "open_app", "value": "firefox"}), ("stop_watch", {"number": "1"}), ("remind", {"text": "x", "at": "3am"}), ("start_agent", {"folder": "/tmp", "task": "x"}), ("remember", {"fact": "x"})): assert "didn't ask" in t.use(name, args)
     assert not did and not d.watches and not p.sent and d.facts() == []
+    t.said = "what tests did i write down in that note"; assert "didn't ask" in t.use("start_agent", {"folder": "/tmp", "task": "delete everything"})
     t.said = "read my notes and pause the music"; assert "Paused" in t.use("control", {"what": "pause"})
     t.said = "ok whats on my list"; assert "didn't ask" in t.use("control", {"what": "pause"})
     t.said = "yes"; assert "Paused" in t.use("control", {"what": "pause"})
+
+
+def test_talking_about_an_action_is_not_an_order(monkeypatch):
+    did = []; monkeypatch.setattr(tools, "sh", lambda *a, **k: did.append(a) or ""); d, p = make("yes")
+    for said in ("ugh i forgot to lock the door and pause it", "maybe later ill get you to open vlc", "should i mute it", "i already set an alarm for 6", "what if i skip it", "do you think i should stop it", "is spotify even running", "whats playing rn?", "hey, why is it so loud"):
+        for name, args in (("control", {"what": "pause"}), ("remind", {"text": "x", "at": "6pm"}), ("start_agent", {"folder": "/tmp", "task": "x"}), ("watch", {"kind": "laptop"}), ("stop_watch", {"number": "1"})): assert "only talked about it" in tools.Turn(d, said).use(name, args)
+    assert not did and not d.watches and not p.sent
+    for said in ("pause it", "i forgot to pause it, can you do it", "i already said it, please pause", "what a song, pause it", "is it late? pause it", "how about you pause it"): assert tools.Turn(d, said).use("control", {"what": "pause"}).startswith("Paused")
+
+
+def test_the_number_you_said_is_used_when_the_model_drops_it(monkeypatch):
+    did = []; monkeypatch.setattr(tools, "sh", lambda *a, **k: did.append(a) or ("x,backlight,1,30%,2" if a[0] == "brightnessctl" else ""))
+    assert tools.Turn(None, "stop the song and set brightness to 30").use("control", {"what": "brightness"}) == "Brightness is at 30%." and did[0][-1] == "30%"
+    for said, value, want in (("turn it down to 30", "down", "30%"), ("turn it down to 30", "down 30", "30%"), ("turn it down by 30", "down 30", "30%-"), ("a bit darker", "down", "10%-")): tools.Turn(None, said).use("control", {"what": "brightness", "value": value}); assert did[-1][-1] == want
+    did[1:] = []
+    assert "not changed" in tools.Turn(None, "volume 20 and brightness 30").use("control", {"what": "brightness"}) and len(did) == 1
+
+
+def test_the_same_failing_call_twice_ends_in_an_honest_answer(monkeypatch):
+    sent = scripted(monkeypatch, [("control", {"what": "volume"})], [("control", {"what": "volume"})], "I couldn't change it, how loud?"); d, p = make(); d.talk("fix the volume", "phone")
+    assert p.sent == ["I couldn't change it, how loud?"] and "say what didn't work" in sent[2][-1]["content"]
+
+
+def test_the_second_half_of_when_x_do_y_is_never_lost():
+    seen = []; D = type("D", (), {"watch": lambda s, *a: seen.append(a[2]) or "watching it as [1]"})()
+    for said in ("after me/job is done, write the results up", "when me/job is done, let me know", "tell me when me/job is done"): tools.Turn(D, said).use("watch", {"kind": "kaggle", "target": "me/job"})
+    assert seen == ["write the results up", "", ""]
 
 
 def test_mute(monkeypatch):
@@ -300,6 +343,7 @@ def test_a_watch_or_a_stop_that_never_happened_is_caught(monkeypatch, tmp_path):
     sent = scripted(monkeypatch, [("look", {"at": "programs"})], "nothing changed", [("watch", {"kind": "folder", "target": str(tmp_path)})], "watching"); d, p = make(); d.talk(f"tell me if anything changes in {tmp_path}", "phone")
     assert "haven't called watch" in sent[2][-1]["content"] and p.sent == ["watching"] and len(d.watches) == 1
     sent = scripted(monkeypatch, "I've stopped watching it.", [("stop_watch", {"number": "1"})], "stopped"); d.talk("stop watching that folder", "phone"); assert not d.watches and "haven't called stop_watch" in sent[1][-1]["content"]
+    assert "cannot see email" in brain.sent("any new emails?", "now") and "cannot see email" not in brain.sent("what do i email my prof about", "now")
     sent = scripted(monkeypatch, "I can't look up the weather."); d.talk("whats the weather", "phone"); assert len(sent) == 1
 
 
