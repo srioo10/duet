@@ -84,6 +84,9 @@ def opening(facts):
 def warm(spec, facts=()): stream([*opening(facts), {"role": "user", "content": "hi"}], spec, most=1)          # reads the rules and tools before your first message does
 
 
+NO_LUCK = "I tried, but I couldn't find that out."
+
+
 def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6):
     """Plain words in, reply out. The model may use tools as often as it needs in between. `show` gets the text as it's written, and a line per tool."""
     talk = [*opening(facts), *history, {"role": "user", "content": sent(message, now)}]
@@ -97,6 +100,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6):
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": f"(You haven't called {' or '.join(sorted(owed - used))}, so that hasn't happened. Call it now, then answer me.)"}]; owed = set(); continue
         if not calls and step == 0 and re.search(GAVE_UP, text) and not re.search(ONLINE, message):
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(You haven't looked. If it could be in my files or on this laptop, use find or look now. If it needs the internet, just say so.)"}]; continue
+        if "<tool_call>" in text: text = text.split("<tool_call>")[0].strip() or NO_LUCK          # it wrote a call as words, so nothing ran
         if not calls: return text.strip() or "done"
         if last or step == steps: break
         if asked == before: last = True; talk.append({"role": "user", "content": "(That's the same call again and it won't change. Answer me now with what you have, and say what didn't work.)"}); continue

@@ -270,7 +270,7 @@ def test_it_also_sees_the_place_your_words_name(monkeypatch):
 
 
 def test_disk_space_is_said_in_words():
-    assert tools.room("Mounted Size Avail Use%\n/ 279G 105G 63%\n/home 279G 105G 63%") == "/: 105G free of 279G, 63% used. Something up to 105G still fits" and tools.room("(failed: x)") == "(failed: x)"
+    assert tools.room("Mounted Size Avail Use%\n/ 279G 105G 63%\n/home 279G 105G 63%") == "/: 105G free of 279G, 63% used. Something up to 105G still fits, and there is less free space than used" and tools.room("(failed: x)") == "(failed: x)"
 
 
 @pytest.mark.parametrize("what, want", [("4.5 + 12 + 3", "= 19.5"), ("90 < 105", "yes: 90 < 105 is true, the difference is 15"), ("120 GB < 105 GB", "no: 120 GB < 105 GB is false, the difference is 15 GB"), ("500 MB + 1 GB", "= 1.49 GB"), ("1,200 * 2", "= 2400"),
@@ -307,6 +307,22 @@ def test_talking_about_an_action_is_not_an_order(monkeypatch):
         for name, args in (("control", {"what": "pause"}), ("remind", {"text": "x", "at": "6pm"}), ("start_agent", {"folder": "/tmp", "task": "x"}), ("watch", {"kind": "laptop"}), ("stop_watch", {"number": "1"})): assert "only talked about it" in tools.Turn(d, said).use(name, args)
     assert not did and not d.watches and not p.sent
     for said in ("pause it", "i forgot to pause it, can you do it", "i already said it, please pause", "what a song, pause it", "is it late? pause it", "how about you pause it"): assert tools.Turn(d, said).use("control", {"what": "pause"}).startswith("Paused")
+
+
+def test_a_question_never_changes_anything(monkeypatch):
+    monkeypatch.setattr(tools, "sh", lambda *a, **k: "ran"); monkeypatch.setattr(tools.shadow, "run", lambda *a, **k: 1 / 0); d, p = make("yes")
+    for said in ("what do i need to install in ~/a/setup.txt", "hey which packages does it want?"): assert "only talked about it" in tools.Turn(d, said).use("run_command", {"command": "sudo apt install gcc"})
+    assert tools.Turn(d, "what is in ~/a").use("run_command", {"command": "ls /"}) == "ran" and "couldn't try it safely" in tools.Turn(d, "install gcc").use("run_command", {"command": "sudo apt install gcc"})
+
+
+def test_it_does_not_promise_a_warning_it_cannot_give():
+    d, _ = make()
+    for target, then in (("battery", ""), ("", "tell me if the cpu temp goes over 90")): assert "can't warn about battery or heat" in tools.Turn(d, "tell me when it goes over 90").use("watch", {"kind": "laptop", "target": target, "then": then})
+    assert not d.watches
+
+
+def test_a_tool_call_written_as_words_is_not_shown(monkeypatch):
+    scripted(monkeypatch, "<tool_call>\n<function=find>"); d, p = make(); d.talk("hm", "phone"); assert p.sent == [brain.NO_LUCK]
 
 
 def test_the_number_you_said_is_used_when_the_model_drops_it(monkeypatch):
