@@ -22,7 +22,7 @@ commands (you see what one would change before it runs), open apps, play music, 
 The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
 and hands your yes or no back to the agent.
 """
-import collections, json, os, re, signal, socket, subprocess, sys, threading, time
+import collections, copy, json, os, re, signal, socket, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -364,7 +364,7 @@ class Duet:
 
 class Dry(Duet):
     """Duet for a rehearsal: it sees the same laptop and watches, and every change stays in here."""
-    def __init__(self, real): super().__init__(phone.Terminal()); self.watches = dict(real.watches)
+    def __init__(self, real): super().__init__(phone.Terminal()); self.watches = {i: copy.copy(w) for i, w in list(real.watches.items())}; [setattr(w, "duet", self) for w in self.watches.values()]
     def ask(self, question, timeout=300): return "yes"
     def tell(self, text, urgent=False): pass
     def keep(self, facts): pass
