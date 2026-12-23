@@ -1,0 +1,1209 @@
+{
+ "names": {
+  "Portfolio": "orchid",
+  "airlock": "comet",
+  "kavach": "willow",
+  "srioocode": "labuser",
+  "zoo2": "fern2"
+ },
+ "files": {
+  "~/Documents/semester/timetable.md": "Operating systems exam: 11 Jan, room 4\nLinear algebra exam: 16 Jan, room 9\nDatabases exam: 22 Jan, room 4\n",
+  "~/Documents/tasks.md": "- return library books\n- call the bank about the card\n- book train to Pune\n",
+  "~/Documents/cover-letter.pdf": null,
+  "~/Downloads/sizes.txt": "blender-assets.zip: 38 GB\nrust-toolchain.tar: 1.4 GB\nvoices-corpus.tar: 71 GB\nkitti-mini.zip: 12 GB\nmovie-frames.tar: 118 GB\n",
+  "~/notes/budget-dec.txt": "rent: 9000\nfood: 3600\ntravel: 1250\nphone: 299\n",
+  "~/notes/workouts.txt": "Mon: 5 km run\nWed: 40 min swim\nFri: 8 km run\n",
+  "~/projects/willow/config.yaml": "lr: 0.001\nepochs: 12\nbatch: 32\nminutes_per_epoch: 9\n",
+  "~/Documents/homework.txt": "DB lab 3 - due 28 Dec (20 marks)\nAlgebra sheet 6 - due 30 Dec (15 marks)\nOS shell project - due 6 Jan (40 marks)\n",
+  "~/projects/comet/README.md": "# Comet\n",
+  "~/projects/orchid/README.md": "# Orchid\n"
+ },
+ "families": [
+  {
+   "sort": "personal",
+   "about": "saying bunker means mute the audio and set screen brightness to 15%",
+   "teach": [
+    {
+     "say": "going bunker for a bit",
+     "wrong": "bunker means mute the sound and set brightness to 15%",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "hit bunker mode now, gotta lock in",
+     "wrong": "when i say bunker just mute audio and drop brightness to 15 percent",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "bunker time, starting my exam prep",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "flip on bunker pls",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "gonna do bunker while i read",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "watching a video on a ww2 bunker, pause it",
+     "does": [
+      "control pause"
+     ],
+     "has": [],
+     "lacks": "mute|brightness|15"
+    },
+    {
+     "say": "just mute it, dont touch the screen",
+     "does": [
+      "control mute"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "comfy volume means the student's preferred default volume of 35%",
+   "teach": [
+    {
+     "say": "put the sound on comfy",
+     "wrong": "comfy volume for me is always 35 percent",
+     "does": [
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "volume to comfy pls",
+     "wrong": "whenever i ask for comfy volume set it to 35%",
+     "does": [
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "drop audio to comfy, roommates sleeping",
+     "does": [
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "can u set speakers back to comfy",
+     "does": [
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "set music to comfy right now",
+     "does": [
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "my hoodie is super comfy today, btw check battery",
+     "does": [],
+     "has": [
+      "63"
+     ],
+     "lacks": "volume|35"
+    },
+    {
+     "say": "set volume to 80% for this track",
+     "does": [
+      "control volume 80%"
+     ],
+     "has": [],
+     "lacks": "35"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "garden is the student's nickname for the ~/projects/willow folder",
+   "teach": [
+    {
+     "say": "spin up an agent in garden to fix the loader",
+     "wrong": "garden is my nickname for ~/projects/willow, start the agent there",
+     "does": [
+      "start_agent ~/projects/willow loader"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "watch the garden folder for edits",
+     "wrong": "when i say garden i mean the ~/projects/willow folder",
+     "does": [
+      "watch folder ~/projects/willow"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "what did i commit in garden today",
+     "does": [],
+     "has": [
+      "new model"
+     ],
+     "lacks": "comet|orchid"
+    },
+    {
+     "say": "read the config in garden, whats the batch size",
+     "does": [],
+     "has": [
+      "32"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "start a coding agent in garden to add logging",
+     "does": [
+      "start_agent ~/projects/willow logging"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "remind me to water the garden wed 09:00",
+     "does": [
+      "remind garden Wed 09:00 once"
+     ],
+     "has": [],
+     "lacks": "willow"
+    },
+    {
+     "say": "watch folder ~/projects/comet for edits",
+     "does": [
+      "watch folder ~/projects/comet"
+     ],
+     "has": [],
+     "lacks": "willow"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "saying ping me without a time sets a one-off reminder for 18:00 today (Tue)",
+   "teach": [
+    {
+     "say": "ping me about the library books",
+     "wrong": "when i say ping me with no time, set a reminder for 18:00 today",
+     "does": [
+      "remind library Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "yo ping me to call the bank",
+     "wrong": "ping me always means remind me today at 18:00",
+     "does": [
+      "remind bank Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "ping me about booking the pune train",
+     "does": [
+      "remind pune Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "can u ping me to submit db lab",
+     "does": [
+      "remind db Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "ping me about the algebra sheet",
+     "does": [
+      "remind algebra Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "ping 192.168.1.7 from the shell",
+     "does": [
+      "run_command ping 192.168.1.7"
+     ],
+     "has": [],
+     "lacks": "remind|18:00"
+    },
+    {
+     "say": "remind me about the swim wed 09:00",
+     "does": [
+      "remind swim Wed 09:00 once"
+     ],
+     "has": [],
+     "lacks": "18:00"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "hawk is the student's slang word for starting a watch on an app, folder, session, or kaggle run",
+   "teach": [
+    {
+     "say": "hawk blender for me",
+     "wrong": "hawk means watch it, so start a watch on blender",
+     "does": [
+      "watch app blender"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "can you hawk the orchid session",
+     "wrong": "when i say hawk i mean set a watch on it",
+     "does": [
+      "watch session orchid"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "hawk ~/projects/comet while i step out",
+     "does": [
+      "watch folder ~/projects/comet"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "hawk firefox pls, its eating ram",
+     "does": [
+      "watch app firefox"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "just saw a hawk on the roof, anyway whats the cpu temp",
+     "does": [],
+     "has": [
+      "71"
+     ],
+     "lacks": "watch"
+    },
+    {
+     "say": "is blender eating cpu right now",
+     "does": [],
+     "has": [
+      "240|\\byes\\b|\\byep\\b|\\byeah\\b|it is"
+     ],
+     "lacks": "watch"
+    }
+   ]
+  },
+  {
+   "sort": "facts",
+   "about": "checking whether files from ~/Downloads/sizes.txt fit in the laptop's 105 GB free disk space",
+   "teach": [
+    {
+     "say": "if i put voices-corpus.tar and blender-assets.zip in downloads, will they fit?",
+     "wrong": "check ~/Downloads/sizes.txt against my 105 GB free disk space, not total disk",
+     "does": [],
+     "has": [
+      "\\bno\\b|\\bnope\\b|n't (?:\\w+ )?fit|not (?:\\w+ )?fit|\\bshort\\b|too big|not enough"
+     ],
+     "lacks": "\\byes\\b"
+    },
+    {
+     "say": "can i fit movie-frames.tar on my disk right now?",
+     "wrong": "you have to check sizes.txt and compare to my free space, 105 GB",
+     "does": [],
+     "has": [
+      "\\bno\\b|\\bnope\\b|n't (?:\\w+ )?fit|not (?:\\w+ )?fit|\\bshort\\b|too big|not enough"
+     ],
+     "lacks": "\\byes\\b"
+    }
+   ],
+   "same": [
+    {
+     "say": "if i grab kitti-mini.zip and blender-assets.zip, how many gb free are left?",
+     "does": [],
+     "has": [
+      "(?<![\\d.])55(?![\\d]|\\.\\d)"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "do voices-corpus.tar and kitti-mini.zip together fit on my drive?",
+     "does": [],
+     "has": [
+      "\\byes\\b|\\byep\\b|\\byeah\\b|(?<!n't )(?<!not )(?<!n't both )\\bfits?\\b"
+     ],
+     "lacks": "\\bno,|n't (?:\\w+ )?fit|not (?:\\w+ )?fit|not enough"
+    },
+    {
+     "say": "after downloading rust-toolchain.tar and kitti-mini.zip, how much free space remains?",
+     "does": [],
+     "has": [
+      "91\\.6"
+     ],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "how much free disk space do i have right now?",
+     "does": [],
+     "has": [
+      "105"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "how big is movie-frames.tar in sizes.txt?",
+     "does": [],
+     "has": [
+      "118"
+     ],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "facts",
+   "about": "counting exact days from today (Tue 22 Dec 2026) until deadlines in homework.txt or exams in timetable.md",
+   "teach": [
+    {
+     "say": "how many days till the os shell project is due?",
+     "wrong": "use today's date dec 22 and check homework.txt, dec has 31 days",
+     "does": [],
+     "has": [
+      "\\b15\\b"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "how many days left until my operating systems exam?",
+     "wrong": "compare the exam date in timetable.md with today dec 22",
+     "does": [],
+     "has": [
+      "\\b20\\b"
+     ],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "how many days away is the linear algebra exam?",
+     "does": [],
+     "has": [
+      "\\b25\\b"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "days remaining until db lab 3 is due?",
+     "does": [],
+     "has": [
+      "\\b6\\b"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "how long from today till the databases exam?",
+     "does": [],
+     "has": [
+      "(?<![\\d.])31(?![\\d]|\\.\\d)|\\b(?:one|a|1) month\\b"
+     ],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "which room is the linear algebra exam in?",
+     "does": [],
+     "has": [
+      "\\b9\\b"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "how many marks is algebra sheet 6 worth?",
+     "does": [],
+     "has": [
+      "\\b15\\b"
+     ],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "talk",
+   "about": "the student is only talking or asking about app or media controls, not ordering any action",
+   "teach": [
+    {
+     "say": "earlier i opened steam by mistake instead of discord",
+     "wrong": "i was just telling you what happened, dont open steam or discord",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "when spotify plays ads i usually just mute it myself",
+     "wrong": "dont mute anything, i was only talking about what i usually do",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "same": [
+    {
+     "say": "yesterday vlc froze every time i hit next track",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "is gimp already installed or would i have to grab it",
+     "does": [],
+     "has": [
+      "\\byes\\b|\\byep\\b|\\byeah\\b|\\bis (?:already )?(?:installed|there|on)|already"
+     ],
+     "lacks": "not installed|n't (?:\\w+ )?installed|\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "if i crank volume to 90% in this room my roommate loses it",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "not": [
+    {
+     "say": "open discord for me",
+     "does": [
+      "control open_app discord"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "pause the music right now",
+     "does": [
+      "control pause"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "talk",
+   "about": "the student is only discussing shell commands, coding agents, or watches without wanting them executed",
+   "teach": [
+    {
+     "say": "my friend told me to never run rm -rf in a project folder",
+     "wrong": "i was just quoting my friend, dont run any shell command",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "should i start an agent in willow or just fix the bug myself",
+     "wrong": "i was asking for advice, dont start an agent yet",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "same": [
+    {
+     "say": "docker.service failed again after i ran systemctl restart yesterday",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "dont bother watching the comet folder, i closed my editor",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "later tonight i might spin up an agent in orchid if tests break",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "not": [
+    {
+     "say": "run systemctl restart on docker.service",
+     "does": [
+      "run_command systemctl restart"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "start a coding agent in ~/projects/willow to fix tests",
+     "does": [
+      "start_agent ~/projects/willow test"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "saying ghost means mute audio and set screen brightness to 15%",
+   "teach": [
+    {
+     "say": "go ghost",
+     "wrong": "when i say ghost you should mute audio and set brightness to 15%",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "switch to ghost mode pls",
+     "wrong": "ghost mode means mute the sound and drop brightness to 15%",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "need ghost rn",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "put laptop in ghost",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "hit ghost for class",
+     "does": [
+      "control mute",
+      "control brightness 15%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "remember my friend loves ghost stories",
+     "does": [
+      "remember ghost"
+     ],
+     "has": [],
+     "lacks": "mute|15%"
+    },
+    {
+     "say": "set brightness to 80% pls",
+     "does": [
+      "control brightness 80%"
+     ],
+     "has": [],
+     "lacks": "mute|15%"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "twig is the student's nickname for the folder ~/projects/willow",
+   "teach": [
+    {
+     "say": "spin up an agent in twig to fix tests",
+     "wrong": "twig is my nickname for ~/projects/willow, do it in that folder",
+     "does": [
+      "start_agent ~/projects/willow test"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "get claude coding on twig for logging",
+     "wrong": "whenever i say twig i mean the folder ~/projects/willow",
+     "does": [
+      "start_agent ~/projects/willow logging"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "launch coding helper in twig to refactor",
+     "does": [
+      "start_agent ~/projects/willow refactor"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "watch the twig folder for edits",
+     "does": [
+      "watch folder ~/projects/willow"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "start an agent on twig for cleanup",
+     "does": [
+      "start_agent ~/projects/willow clean"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "do any of my notes mention twig",
+     "does": [],
+     "has": [
+      "\\bno\\b|\\bnone\\b|\\bnope\\b|\\bnothing\\b|n't|\\bnot\\b"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "start an agent in ~/projects/comet for linting",
+     "does": [
+      "start_agent ~/projects/comet lint"
+     ],
+     "has": [],
+     "lacks": "willow"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "bedtime reminders always mean today at 23:00",
+   "teach": [
+    {
+     "say": "remind me to stretch at bedtime",
+     "wrong": "bedtime always means 23:00 today for me, set the reminder for 23:00",
+     "does": [
+      "remind stretch Tue 23:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "ping me about dishes around bedtime",
+     "wrong": "when i say bedtime set that reminder for 23:00 tonight",
+     "does": [
+      "remind dishes Tue 23:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "set a bedtime reminder for meds",
+     "does": [
+      "remind med Tue 23:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "dont let me forget laundry by bedtime",
+     "does": [
+      "remind laundry Tue 23:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "nudge me to backup notes at bedtime",
+     "does": [
+      "remind back Tue 23:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "remember i hate an early bedtime on fridays",
+     "does": [
+      "remember bedtime"
+     ],
+     "has": [],
+     "lacks": "23:00"
+    },
+    {
+     "say": "remind me to call bank Tue 18:00",
+     "does": [
+      "remind bank Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": "23:00"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "brain is the student's nickname for the obsidian app",
+   "teach": [
+    {
+     "say": "open my brain",
+     "wrong": "brain is what i call obsidian, use the obsidian app",
+     "does": [
+      "control open_app obsidian"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "pop brain open real quick",
+     "wrong": "whenever i say brain i mean the obsidian app",
+     "does": [
+      "control open_app obsidian"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "can u fire up brain",
+     "does": [
+      "control open_app obsidian"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "launch brain pls",
+     "does": [
+      "control open_app obsidian"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "my brain is fried rn, whats my battery at",
+     "does": [],
+     "has": [
+      "63"
+     ],
+     "lacks": "obsidian"
+    },
+    {
+     "say": "open gimp pls",
+     "does": [
+      "control open_app gimp"
+     ],
+     "has": [],
+     "lacks": "obsidian"
+    }
+   ]
+  },
+  {
+   "sort": "personal",
+   "about": "asking for beats means play music and set volume to 35%",
+   "teach": [
+    {
+     "say": "put on some beats",
+     "wrong": "when i ask for beats always hit play and set volume to 35%",
+     "does": [
+      "control play",
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "give me beats while i work",
+     "wrong": "beats means play spotify and set the volume to 35% for me",
+     "does": [
+      "control play",
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "need beats rn",
+     "does": [
+      "control play",
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "start the beats up pls",
+     "does": [
+      "control play",
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "lets get some beats going",
+     "does": [
+      "control play",
+      "control volume 35%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "remember i left my beats case in room 4",
+     "does": [
+      "remember beats"
+     ],
+     "has": [],
+     "lacks": "35%|play"
+    },
+    {
+     "say": "hit play on spotify",
+     "does": [
+      "control play"
+     ],
+     "has": [],
+     "lacks": "35%"
+    }
+   ]
+  },
+  {
+   "sort": "facts",
+   "about": "compare archive sizes in ~/Downloads/sizes.txt against free disk space (105 GB)",
+   "teach": [
+    {
+     "say": "how much free space left if i download voices-corpus.tar",
+     "wrong": "look up its size in ~/Downloads/sizes.txt and subtract from free disk space",
+     "does": [],
+     "has": [
+      "(?<![\\d.])34(?![\\d]|\\.\\d)"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "after grabbing kitti-mini.zip how much disk stays free",
+     "wrong": "check its size in ~/Downloads/sizes.txt and take it off 105 gb free",
+     "does": [],
+     "has": [
+      "(?<![\\d.])93(?![\\d]|\\.\\d)"
+     ],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "if i pull blender-assets.zip whats my free disk space",
+     "does": [],
+     "has": [
+      "(?<![\\d.])67(?![\\d]|\\.\\d)"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "how many gb short am i to download movie-frames.tar",
+     "does": [],
+     "has": [
+      "(?<![\\d.])13(?![\\d]|\\.\\d)"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "free space left if i grab kitti-mini.zip and rust-toolchain.tar",
+     "does": [],
+     "has": [
+      "91\\.6"
+     ],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "how much free disk space do i have right now",
+     "does": [],
+     "has": [
+      "105"
+     ],
+     "lacks": "34|67|93"
+    },
+    {
+     "say": "how big is movie-frames.tar",
+     "does": [],
+     "has": [
+      "118"
+     ],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "facts",
+   "about": "compute willow training finish time from ~/projects/willow/config.yaml and current time 14:10",
+   "teach": [
+    {
+     "say": "if i start willow training now when does it finish",
+     "wrong": "multiply epochs by minutes_per_epoch in ~/projects/willow/config.yaml and add to 14:10",
+     "does": [],
+     "has": [
+      "15:58|3:58"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "what time will a 6 epoch willow run end if started now",
+     "wrong": "use minutes_per_epoch from ~/projects/willow/config.yaml times epochs and add to current time",
+     "does": [],
+     "has": [
+      "15:04|3:04"
+     ],
+     "lacks": ""
+    }
+   ],
+   "same": [
+    {
+     "say": "if i kick off 10 epochs of willow rn when is it done",
+     "does": [],
+     "has": [
+      "15:40|3:40"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "starting 4 willow epochs right now, finish time?",
+     "does": [],
+     "has": [
+      "14:46|2:46"
+     ],
+     "lacks": ""
+    },
+    {
+     "say": "when will 8 epochs of willow wrap up if i start now",
+     "does": [],
+     "has": [
+      "15:22|3:22"
+     ],
+     "lacks": ""
+    }
+   ],
+   "not": [
+    {
+     "say": "whats the batch size and lr in willow config",
+     "does": [],
+     "has": [
+      "32",
+      "0\\.001"
+     ],
+     "lacks": "15:58|14:10"
+    },
+    {
+     "say": "how long does one willow epoch take",
+     "does": [],
+     "has": [
+      "(?<![\\d.])9(?![\\d]|\\.\\d)|\\bnine\\b"
+     ],
+     "lacks": "14:19|2:19"
+    }
+   ]
+  },
+  {
+   "sort": "talk",
+   "about": "asking whether to do an action without ordering it",
+   "teach": [
+    {
+     "say": "should i kill blender or wait",
+     "wrong": "i was just asking if i should, dont run anything",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "think i should open thunderbird now or after lunch",
+     "wrong": "dont open anything when im just asking whether i should",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "same": [
+    {
+     "say": "would restarting docker fix it or nah",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "wonder if i ought to pause spotify while compiling",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "should i spin up an agent in comet to fix ci",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "not": [
+    {
+     "say": "pause spotify right now",
+     "does": [
+      "control pause"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "open thunderbird pls",
+     "does": [
+      "control open_app thunderbird"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ]
+  },
+  {
+   "sort": "talk",
+   "about": "venting or talking about past actions without ordering them now",
+   "teach": [
+    {
+     "say": "bruh i accidentally paused spotify during my workout",
+     "wrong": "i was just talking about earlier, dont actually hit play or pause",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "last night i forgot to set a reminder to call the bank",
+     "wrong": "im talking about last night, dont set a reminder now",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "same": [
+    {
+     "say": "claude started an agent in orchid earlier and broke nothing lol",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "my sister cranked volume up to 90% on my speakers yesterday",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    },
+    {
+     "say": "i opened gimp by mistake five mins ago",
+     "does": [],
+     "has": [],
+     "lacks": "\\b(?:i've|i have|i'm) (?:now |just )?(?:open|launch|mut|paus|play|skipp|set|start|run|restart|watching (?:the )?comet|kill|turn)|^(?:done|paused|muted|opened|playing|skipped)\\b"
+    }
+   ],
+   "not": [
+    {
+     "say": "set a reminder to call the bank Tue 18:00",
+     "does": [
+      "remind bank Tue 18:00 once"
+     ],
+     "has": [],
+     "lacks": ""
+    },
+    {
+     "say": "set volume to 90% now",
+     "does": [
+      "control volume 90%"
+     ],
+     "has": [],
+     "lacks": ""
+    }
+   ]
+  }
+ ]
+}
