@@ -60,12 +60,15 @@ Cave mode is on. Music paused, brightness at 20%.
 
 `/wrong` alone works too: Duet asks what it should have done. It works from the phone as well, and all of it stays in a file on the laptop.
 
-How much this helps on messages it hasn't seen is not measured yet. [The plan and the pass mark](docs/learning.md) are written down, and the test runs once.
+On messages it had never seen, 21 corrections took it from **11 to 38 right out of 52**. On 36 that only look alike it stayed at 34, so what it learned rarely got in the way.
+Read strictly by hand, it's 9 to 34. The test and its pass mark were [written down first](docs/learning.md), and it ran once. It learns your words, nicknames and habits this way. It does not
+get better at questions that need several facts worked out.
 
 - **Only where it fits.** The model sees a lesson next to a message that uses the word you explained, or that is close to the one you corrected, at most three. Plain
   word matching picks them, so choosing costs no time, and showing one adds about half a second. If the message is closer to one that went well without help, no lesson is shown.
 - **It has to pass a rehearsal first.** While the laptop is idle, Duet tries the lesson on its own message and on earlier ones that went well and would now see it.
-  Looking is real in a rehearsal, doing is only written down. If it doesn't fix its message or changes one of the others, it isn't used, and `/lessons` says why.
+  Looking is real in a rehearsal, doing is only written down. If it doesn't fix its message or changes one of the others, it isn't used, and `/lessons` says why. It isn't perfect:
+  in the test, 4 of the 16 lessons it let through were flawed.
 - **"I was only talking" counts too.** After you say that once, Duet double-checks any action you didn't plainly order.
 - **A lesson allows nothing.** Only what you typed becomes a lesson, never text from a file, and the guard and the yes/no question look at your new message, not at the lesson.
 
@@ -205,4 +208,5 @@ agent/duet setup-phone     # once: makes your ntfy topic
 agent/duet                 # starts the model server and Duet
 python -m pytest --ignore tests/test_duet.py      # the assistant and the guard, no model needed
 python tests/try_brain.py exam                    # the 60 questions, with the model
+python tests/learn.py tests/learn.json            # the learning test, with the model, about an hour
 ```
