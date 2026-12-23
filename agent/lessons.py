@@ -98,7 +98,12 @@ def meant(message, name, args, lessons, good=()):
 
 def prepare(turn, lessons, good=()):
     """Gives one message the lessons that fit it. Returns them, and what the model sees of them."""
-    turn.meant = lambda name, args: meant(turn.said, name, args, lessons, good); used = fits(turn.said, lessons, good); return used, hint(used)
+    turn.meant = lambda name, args: meant(turn.said, name, args, lessons, good); used = fits(turn.said, lessons, good); turn.recall = lambda args: recall(args, used); return used, hint(used)
+
+
+def recall(args, used):
+    """For a try that failed on a word you explained: your explanation once more, because the model forgets it and goes looking for the word."""
+    return "".join(f'\n(They told you: "{l["wrong"]}". Try again with what they meant.)' for l in used if has_own_word(" ".join(args.values()), l))
 
 
 # ---- the rehearsal -----------------------------------------------------------------------------------------------------
@@ -165,7 +170,7 @@ def rehearse(lesson, kept, good, dry, now, facts=(), hurry=lambda: False):
     """Tries a new lesson on its own message and on earlier ones that went well. Returns (kept or parked, why, the steps that were right, is it a "don't")."""
     def go(message, book, always=None, more=""):
         if hurry(): raise Hurry
-        t = Rehearsal(dry(), message, hurry); used = [always] if always else prepare(t, book, good)[0]; return t.steps, brain.chat(message, t, tools.SPEC, now, facts=facts, taught=hint(used) + more, parts=parts(used))
+        t = Rehearsal(dry(), message, hurry); used = [always] if always else prepare(t, book, good)[0]; t.recall = lambda args: recall(args, used); return t.steps, brain.chat(message, t, tools.SPEC, now, facts=facts, taught=hint(used) + more, parts=parts(used))
     def wrong(): return "that's the same as before" if acts(steps) == lesson["did"] and (lesson["did"] or reply[:600] == lesson["reply"] or alike(reply, lesson["reply"]) > .8) else "" if lesson.get("off") else missing(lesson, steps, reply)
     if lesson["did"] and not own_words(lesson) and re.search(DONT, " ".join(split(lesson["wrong"]))):
         steps, reply = go(lesson["said"], [{**lesson, "off": True}]); lesson = {**lesson, "off": not acts(steps)}

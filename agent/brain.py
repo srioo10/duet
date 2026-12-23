@@ -113,7 +113,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
         due = owed - used - ({"calculate"} if step == 0 else set())          # a sum needs its numbers first
         if not calls and due and step < steps and not last:
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": f"(You haven't called {' or '.join(sorted(due))}, so that hasn't happened. Call it now, then answer me.)"}]; owed, told = set(), True; continue
-        if not calls and step == 0 and taught and parts and re.search(r"(?i)\?\s*$|\b(?:can't|cannot|isn't|don't|I'll|I will)\b", text):
+        if not calls and taught and parts and step < steps and not last and all(r.startswith(("didn't work", "missing")) for r in results) and re.search(r"(?i)\?\s*$|\b(?:can't|cannot|isn't|don't|I'll|I will)\b", text):
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(What they told you before may already answer that. If they mean the same now, do it. If not, just answer.)"}]; taught = ""; continue
         if not calls and step == 0 and re.search(GAVE_UP, text) and not re.search(ONLINE, message):
             name, args = turn.guess(); calls = [{"id": "look0", "name": name, "args": json.dumps(args)}]; asked = [(name, calls[0]["args"])]; text = ""

@@ -568,3 +568,17 @@ def test_a_lesson_teaches_the_way_not_the_numbers_of_that_day():
 def test_it_does_not_claim_what_was_refused(monkeypatch):
     sent = scripted(monkeypatch, [("control", {"what": "pause"})], "Okay, I'll pause it for you.", "want me to pause it?"); d, p = make(); d.talk("should i pause it", "phone")
     assert p.sent == ["want me to pause it?"] and "Nothing was done" in sent[2][-1]["content"]
+
+
+def test_a_lesson_gets_a_second_go_after_a_failed_try_but_never_after_a_refusal(monkeypatch):
+    kept = lessons.hint([lesson("remind me later", "later means 18:00")])
+    def run(said, first, *rest):
+        sent = scripted(monkeypatch, [first], *rest); d, p = make(); brain.chat(said, tools.Turn(d, said), tools.SPEC, "now", taught=kept); return sent, d
+    sent, d = run("remind me later to eat", ("remind", {"text": "eat", "at": "later"}), "what time?", [("remind", {"text": "eat", "at": "18:00"})], "ok"); assert "may already answer" in sent[2][-1]["content"]
+    sent, d = run("should i pause it", ("control", {"what": "pause"}), "want me to pause it?"); assert len(sent) == 2
+
+
+def test_a_failed_try_with_your_word_in_it_brings_your_explanation_back():
+    d, p = make(); t = tools.Turn(d, "get a coder into birdhouse"); book = [lesson("fix birdhouse", "birdhouse means the pebble project")]
+    lessons.prepare(t, book); got = t.use("start_agent", {"folder": "birdhouse", "task": "fix it"}); assert got.startswith("didn't work") and "pebble project" in got
+    assert "pebble project" not in t.use("start_agent", {"folder": "nowhere", "task": "fix it"})
