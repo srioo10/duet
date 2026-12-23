@@ -499,9 +499,9 @@ def test_a_dry_run_leaves_the_real_watches_alone(tmp_path):
 
 
 def test_a_rehearsed_next_step_stays_off_the_real_watch(tmp_path):
-    d, p = make(); d.watch("folder", str(tmp_path)); w = d.watches[1]; dry = duetd.Dry(d)
-    assert "when it has news: check my battery" in dry.watch("folder", str(tmp_path), "check my battery") and dry.watches[1].then == "check my battery" and dry.watches[1].duet is dry
-    assert w.then == "" and w.duet is d and json.loads((duetd.STATE / "watches.json").read_text())[0][-1] == ""; w.stopped = True
+    d, p = make(); d.watch("folder", str(tmp_path)); w = d.watches[1]; w.stopped = True; dry = duetd.Dry(d); said = dry.watch("folder", str(tmp_path), "check my battery")
+    assert w.then == "" and w.duet is d and json.loads((duetd.STATE / "watches.json").read_text())[0][-1] == ""
+    assert "when it has news: check my battery" in said and dry.watches[1].then == "check my battery" and dry.watches[1].duet is dry
 
 
 def test_a_secret_is_not_a_lesson(monkeypatch):
