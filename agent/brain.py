@@ -99,12 +99,18 @@ def split(text): return re.findall(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*", text.lower(
 NO_LUCK = "I tried, but I couldn't find that out."
 
 
+def made_up(what, seen):
+    """The first number in a sum that nobody said and nothing showed. The 70 in "70b model" is a name, not a size."""
+    have = {float(n) for n in re.findall(r"(?<![\d.])\d+(?:\.\d+)?(?!b\b|\d)", seen.replace(",", ""))}
+    return next((n for n in re.findall(r"\d+(?:\.\d+)?", what.replace(",", "")) if float(n) not in have | {12, 24, 30, 60, 100, 365, 1000, 1024} and (float(n) > 10 or re.search(rf"\b{re.escape(n)}b\b", seen))), "")
+
+
 def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, taught="", parts=1):
     """Plain words in, reply out. The model may use tools as often as it needs in between. `show` gets the text as it's written, and a line per tool.
     `taught`: lessons that fit this message. They come after everything the server has already read, and the chat history doesn't keep them.
     `parts`: how many things those lessons say to do."""
     talk = [*opening(facts), *history, {"role": "user", "content": taught + sent(message, now)}]
-    before, used, last, told, results = None, set(), False, False, []; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
+    before, used, last, told, results, checked = None, set(), False, False, [], False; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
     for step in range(steps + 1):
         got = stream(talk, spec, show, answer=last or step == steps)
         if got is None: return "my brain didn't answer (is the model server up?), try again"
@@ -115,8 +121,8 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": f"(You haven't called {' or '.join(sorted(due))}, so that hasn't happened. Call it now, then answer me.)"}]; owed, told = set(), True; continue
         if not calls and taught and parts and step < steps and not last and all(r.startswith(("didn't work", "missing")) for r in results) and re.search(r"(?i)\?\s*$|\b(?:can't|cannot|isn't|don't|I'll|I will)\b", text):
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(What they told you before may already answer that. If they mean the same now, do it. If not, just answer.)"}]; taught = ""; continue
-        if not calls and step == 0 and re.search(GAVE_UP, text) and not re.search(ONLINE, message):
-            name, args = turn.guess(); calls = [{"id": "look0", "name": name, "args": json.dumps(args)}]; asked = [(name, calls[0]["args"])]; text = ""
+        if not calls and (step == 0 and re.search(GAVE_UP, text) and not re.search(ONLINE, message) or checked and step < steps and not last and not used & {"find", "read"}):
+            name, args = ("find", {"text": " ".join(w for w in split(message) if w not in PLAIN)}) if checked else turn.guess(); used.add(name); calls = [{"id": "look0", "name": name, "args": json.dumps(args)}]; asked = [(name, calls[0]["args"])]; text = ""
         if not calls and not told and results and all(r.startswith("not done") for r in results) and re.search(CLAIMS, text):
             told = True; talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(Nothing was done, so don't say it was or will be. Answer me again.)"}]; continue
         if "<tool_call>" in text: text = text.split("<tool_call>")[0].strip() or NO_LUCK          # it wrote a call as words, so nothing ran
@@ -130,7 +136,8 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
             except ValueError: args = {}
             if show: show(f"{c['name'].replace('_', ' ')} {' '.join(str(v) for v in args.values())}"[:100], True)
             for v in args.values(): rest = rest.replace(str(v), "").strip(" ,.")
-            results.append(turn.use(c["name"], args)); talk.append({"role": "tool", "tool_call_id": c["id"], "content": results[-1][:5000]})
+            odd = made_up(str(args.get("what", "")).split("=")[0], " ".join([*facts, *(str(m["content"]) for m in talk[1:])])) if c["name"] == "calculate" and not checked else ""; checked = checked or bool(odd)
+            results.append(f"didn't work: where is {odd} from? Nobody said it and you haven't read it. Find the real number first (find, read or look), then work it out" if odd else turn.use(c["name"], args)); talk.append({"role": "tool", "tool_call_id": c["id"], "content": results[-1][:5000]})
         if step == 0 and not owed - used and len(calls) >= parts and not re.search(MORE, rest) and all(isinstance(r, Done) for r in results): return "\n".join(results)       # one request, done, and the tool already says it in words
         while len(json.dumps(talk)) > 26000 and (long := next((m for m in talk[:-1] if m["role"] == "tool" and len(m["content"]) > 300), None)): long["content"] = long["content"][:300] + " (cut)"      # the model holds about 8000 tokens
     return text.strip() or "that took too many steps, so I stopped"

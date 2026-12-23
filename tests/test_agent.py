@@ -273,7 +273,7 @@ def test_it_also_sees_the_place_your_words_name(monkeypatch):
 
 
 def test_disk_space_is_said_in_words():
-    assert tools.room("Mounted Size Avail Use%\n/ 279G 105G 63%\n/home 279G 105G 63%") == "/: 105G free of 279G, 63% used. Something up to 105G still fits, and there is less free space than used" and tools.room("(failed: x)") == "(failed: x)"
+    assert tools.room("Mounted Size Avail Use%\n/ 279G 105G 63%\n/home 279G 105G 63%") == "/: 105G free of 279G, 63% used. Something up to 105G still fits. More is used than free" and tools.room("(failed: x)") == "(failed: x)"
 
 
 @pytest.mark.parametrize("what, want", [("4.5 + 12 + 3", "= 19.5"), ("90 < 105", "yes: 90 < 105 is true, the difference is 15"), ("120 GB < 105 GB", "no: 120 GB < 105 GB is false, the difference is 15 GB"), ("500 MB + 1 GB", "= 1.49 GB"), ("1,200 * 2", "= 2400"),
@@ -582,3 +582,13 @@ def test_a_failed_try_with_your_word_in_it_brings_your_explanation_back():
     d, p = make(); t = tools.Turn(d, "get a coder into birdhouse"); book = [lesson("fix birdhouse", "birdhouse means the pebble project")]
     lessons.prepare(t, book); got = t.use("start_agent", {"folder": "birdhouse", "task": "fix it"}); assert got.startswith("didn't work") and "pebble project" in got
     assert "pebble project" not in t.use("start_agent", {"folder": "nowhere", "task": "fix it"})
+
+
+@pytest.mark.parametrize("what, seen, odd", [("70 + 8", "will the 70b and 8b model fit in 105G", "70"), ("4.9 + 8", "llama 4.9GB, the 8b one", "8"), ("140 + 4.9", "a.tar 140GB\nb 4.9GB", ""), ("1200 * 2", "rent is 1,200", ""),
+                                            ("100 - 70", "how much is left?", "70"), ("(12 + 9) / 2", "avg of 12 and 9", ""), ("3 Mar - today", "exam on 3 mar", "")])
+def test_a_sum_needs_numbers_that_came_from_somewhere(what, seen, odd): assert brain.made_up(what, seen) == odd
+
+
+def test_a_made_up_number_is_sent_back_once(monkeypatch):
+    call = [("calculate", {"what": "70 + 8 = 78"})]; sent = scripted(monkeypatch, call, "how big are they?", call, "78"); d, p = make(); d.talk("does the 70b one fit", "phone")
+    assert "where is 70 from" in sent[1][-1]["content"] and sent[2][-2]["tool_calls"][0]["function"]["name"] == "find" and "70 + 8 = 78" in sent[3][-1]["content"]

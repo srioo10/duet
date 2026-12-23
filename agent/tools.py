@@ -70,7 +70,7 @@ def room(df):
     """df's table in words, one line per disk: a small model mixes up its columns."""
     rows = [l.split() for l in df.splitlines()[1:]]; seen = {}
     for where, size, free, used in (x for x in rows if len(x) == 4): seen.setdefault((size, free, used), where)
-    return "\n".join(f"{where}: {free} free of {size}, {used} used. Something up to {free} still fits" + (f", and there is {'less' if int(used[:-1]) > 50 else 'more'} free space than used" if used[:-1].isdigit() and used != "50%" else "") for (size, free, used), where in seen.items()) or df
+    return "\n".join(f"{where}: {free} free of {size}, {used} used. Something up to {free} still fits" + (f". More is {'used than free' if int(used[:-1]) > 50 else 'free than used'}" if used[:-1].isdigit() and used != "50%" else "") for (size, free, used), where in seen.items()) or df
 
 
 # Words of yours that name a place to look. The model sometimes looks at the disk for a question about memory; this adds the right place to what it sees.
@@ -144,6 +144,7 @@ def fits_here(t, gb, unit):
 
 def calculate(t, what):
     """Sums, comparisons and days between dates in plain code. '14 Mar - today' -> '82 days'."""
+    what = re.sub(r"(?<![<>=!])=\s*[\d.]+\s*[a-z%]*\s*$", "", what, flags=re.I).strip()          # "4 + 5 = 9"
     now = time.localtime(); today = date(*now[:3]); days = []; sizes = {"mb": 1 / 1024, "gb": 1, "tb": 1024}; e = what.lower().replace(",", "").replace("×", "*")
     def day(d, m, y):
         when = date(int(y) if y else today.year, MONTH[m[:3]], int(d)); when = when if y or when >= today else when.replace(year=today.year + 1); days.append(when); return f" {when.toordinal()} "
