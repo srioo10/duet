@@ -1,15 +1,15 @@
-"""Duet's brain. Commands starting with / go through a fixed grammar, so they always mean the same thing. Plain words go to a
+"""REM's brain. Commands starting with / go through a fixed grammar, so they always mean the same thing. Plain words go to a
 local model that can use the tools in tools.py, one after another, until it has the answer. Any server that speaks the
-OpenAI API works: set DUET_LLM, DUET_MODEL and DUET_KEY to use a bigger one.
+OpenAI API works: set REM_LLM, REM_MODEL and REM_KEY to use a bigger one.
 """
 import json, os, re, shutil, subprocess, time, urllib.request
 from pathlib import Path
 
-MODEL_FILE = Path(os.environ.get("DUET_MODEL_FILE", Path.home() / ".cache/duet-models/Qwen3.5-4B-Q4_K_M.gguf"))
+MODEL_FILE = Path(os.environ.get("REM_MODEL_FILE", Path.home() / ".cache/rem-models/Qwen3.5-4B-Q4_K_M.gguf"))
 GUESSER = MODEL_FILE.with_name("mtp-Qwen3.5-4B-Q4_0.gguf")           # the model's own extra layer that guesses the next few words; the model checks them together, which is faster than writing one by one
-SERVER = os.environ.get("DUET_LLM", "http://127.0.0.1:8737")         # llama.cpp's server, started once by serve()
-MODEL, KEY = os.environ.get("DUET_MODEL", ""), os.environ.get("DUET_KEY", "")
-THREADS = os.environ.get("DUET_THREADS", "6")                       # for writing; reading the prompt is a short burst on 10
+SERVER = os.environ.get("REM_LLM", "http://127.0.0.1:8737")         # llama.cpp's server, started once by serve()
+MODEL, KEY = os.environ.get("REM_MODEL", ""), os.environ.get("REM_KEY", "")
+THREADS = os.environ.get("REM_THREADS", "6")                       # for writing; reading the prompt is a short burst on 10
 ORDERS = [
     (r"(?:watch|follow|keep an eye on)\s+(?:the\s+)?session\s*(?P<name>.*)", "watch_session"),
     (r"(?:watch|follow|keep an eye on)\s+(?:this|the latest|my)\s+session", "watch_session"),
@@ -47,7 +47,7 @@ def parse(line):
     return {"do": "question"}
 
 
-RULES = """You are Duet, the user's own assistant on their Linux laptop. They talk to you from a terminal or their phone. They're a CS student into
+RULES = """You are REM, the user's own assistant on their Linux laptop. They talk to you from a terminal or their phone. They're a CS student into
 AI red teaming who runs Claude Code sessions and Kaggle jobs here.
 
 Talk like a sharp friend who knows the machine: casual, short (one or two sentences, no markdown, no lists unless asked), the actual

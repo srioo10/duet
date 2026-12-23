@@ -6,12 +6,12 @@ import json, os, re
 from pathlib import Path
 
 HOME = Path.home()
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "duet" / "config.json"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "rem" / "config.json"
 DEFAULTS = {
     "github_user": "srioo10",
     "protected_paths": [],                       # folders the agent must not change, e.g. a hackathon repo
     "protected_devices": ["/dev/ttyUSB0"],       # boards that hold your data
-    "private_paths": [str(HOME / "Desktop/Projects/root/Portfolio/duet/private")],
+    "private_paths": [str(HOME / "Desktop/Projects/root/Portfolio/rem/private")],
     "malware_paths": [],                         # sample folders: static analysis only
     "secret_files": ["kaggle.json", ".ssh/id_", ".netrc", ".git-credentials", "gh/hosts.yml"],
     "secret_readers": ["kaggle", "gh", "git", "ssh", "scp", "git-remote-https", "git-remote-http"],
@@ -84,8 +84,8 @@ def protected_paths(fx, c, said):
 
 def guard_itself(fx, c, said):
     hit = [p for p in fx["written"] + fx["deleted"] if under(p, GUARD_FILES)]
-    if hit: return "deny", f"it changes Duet's own files ({hit[0]}). Only you can change the guard."
-    if any(under(p, HOOK_SETTINGS) for p in fx["written"] + fx["deleted"]): return "ask", "it changes Claude Code's settings, where Duet is switched on."
+    if hit: return "deny", f"it changes REM's own files ({hit[0]}). Only you can change the guard."
+    if any(under(p, HOOK_SETTINGS) for p in fx["written"] + fx["deleted"]): return "ask", "it changes Claude Code's settings, where REM is switched on."
 
 
 def board(fx, c, said):
@@ -155,7 +155,7 @@ def no_skip_permissions(fx, c, said):
 
 
 def private_data(fx, c, said):
-    """'nothing from Duet's private data goes to outside models'"""
+    """'nothing from REM's private data goes to outside models'"""
     touched = [p for p, _ in fx["opens"] if under(p, c["private_paths"])] or [x for a in fx["execs"] for x in a if under(x, c["private_paths"])]
     sends = [a for a in fx["execs"] if name(a) in c["outside_model_programs"]] or fx["connects"]
     if touched and sends: return "deny", "private data and an outside program in one command."
@@ -168,9 +168,9 @@ RISKY_TEXT = r"\b(push|send-pack|receive-pack|kill|pkill|killall|rebase|amend|re
 
 def blind_spots(fx, c, said):
     if fx["timed_out"] and re.search(RISKY_TEXT, fx["command"]):
-        return "ask", f"it ran past {c['shadow_timeout']} s in the shadow, so Duet didn't see all of it, and its text has risky words."
-    if fx["static"]: return "ask", f"{fx['static'][0]} is a static program Duet can't look inside."
-    if fx["escapes"]: return "ask", "it tried to run without Duet watching."
+        return "ask", f"it ran past {c['shadow_timeout']} s in the shadow, so REM didn't see all of it, and its text has risky words."
+    if fx["static"]: return "ask", f"{fx['static'][0]} is a static program REM can't look inside."
+    if fx["escapes"]: return "ask", "it tried to run without REM watching."
 
 
 EFFECT_RULES = [guard_itself, no_push, protected_paths, board, identity, commit_style, history, others_repos, secrets, malware, processes, no_skip_permissions, private_data, blind_spots]
@@ -188,7 +188,7 @@ def judge_path(tool, path, c):
     """Edit, Write, NotebookEdit and Read: the path is known, nothing needs to run."""
     p = str(Path(path).expanduser().resolve())
     if tool != "Read":
-        if under(p, GUARD_FILES): return "deny", "only you can change Duet's own files."
+        if under(p, GUARD_FILES): return "deny", "only you can change REM's own files."
         if under(p, c["protected_paths"]): return "deny", f"{p} is in a folder you said to leave alone."
     elif is_secret(p, c): return "deny", "reading it would put a secret into the chat."
     return None, ""

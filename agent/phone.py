@@ -1,11 +1,11 @@
-"""How Duet reaches your phone. Set "phone" in ~/.config/duet/config.json; with none set, the terminal is the only channel.
+"""How REM reaches your phone. Set "phone" in ~/.config/rem/config.json; with none set, the terminal is the only channel.
 
 A channel has send(text, buttons=None) and replies(), a generator of what you send back.
 """
 import json, os, secrets, time, urllib.request
 from pathlib import Path
 
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "duet" / "config.json"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "rem" / "config.json"
 
 
 class Terminal:
@@ -21,7 +21,7 @@ def channel():
 
 
 class Ntfy:
-    """ntfy (an open-source push app for Android and iOS). Duet posts to your topic and reads what you type there; tapping
+    """ntfy (an open-source push app for Android and iOS). REM posts to your topic and reads what you type there; tapping
     Yes or No posts to a second topic it also reads, so the laptop needs no public address. Topic names are long and random, because
     on the public server anyone who knows a topic can read it."""
     def __init__(self, cfg):
@@ -31,7 +31,7 @@ class Ntfy:
     def headers(self): return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
     def send(self, text, buttons=None):
-        body = {"topic": self.topic, "message": text[:3500], "title": "Duet", "priority": 4 if buttons else 3,
+        body = {"topic": self.topic, "message": text[:3500], "title": "REM", "priority": 4 if buttons else 3,
                 "actions": [{"action": "http", "label": b.split(" ", 1)[1], "url": f"{self.url}/{self.back}", "body": b, "clear": True,
                              **({"headers": self.headers()} if self.token else {})} for b in (buttons or [])[:3]]}
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **self.headers()})
@@ -48,14 +48,14 @@ class Ntfy:
                         e = json.loads(line)
                         if e.get("event") != "message": continue
                         since = e["id"]
-                        if e.get("title") != "Duet" and e.get("message") != "triggered": yield e.get("message", "")   # "triggered" is what the app sends for an empty message        # what you type in the app; Duet's own posts carry its title
+                        if e.get("title") != "REM" and e.get("message") != "triggered": yield e.get("message", "")   # "triggered" is what the app sends for an empty message        # what you type in the app; REM's own posts carry its title
             except (OSError, ValueError) as e:
                 print(f"(phone: {e}; retrying)", flush=True); time.sleep(5)
 
 
 def setup(server="https://ntfy.sh"):
     """Make a private topic pair and save it."""
-    topic = "duet-" + secrets.token_urlsafe(18).replace("_", "").replace("-", "")[:22]
+    topic = "rem-" + secrets.token_urlsafe(18).replace("_", "").replace("-", "")[:22]
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     cfg = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
     cfg["phone"] = {"kind": "ntfy", "server": server, "topic": topic}

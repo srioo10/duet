@@ -9,11 +9,11 @@ that isn't listed is wrong, and so is doing it twice; looking is always fine. Th
 import os, re, statistics, sys, tempfile, time, types
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(R / "agent"), str(R / "guard"), str(R / "tests")]
-os.environ.setdefault("DUET_MODEL_FILE", str(Path.home() / ".cache/duet-models" / re.search(r"duet-models/([\w.-]+gguf)", (R / "agent/brain.py").read_text())[1]))
-FAKE_HOME = tempfile.TemporaryDirectory(prefix="duet-"); os.environ["HOME"] = FAKE_HOME.name; os.environ.pop("XDG_CONFIG_HOME", None)      # before the imports: nothing here can read your files or settings
-import brain, duetd, duet_guard, exam, programs, tools
+os.environ.setdefault("REM_MODEL_FILE", str(Path.home() / ".cache/rem-models" / re.search(r"rem-models/([\w.-]+gguf)", (R / "agent/brain.py").read_text())[1]))
+FAKE_HOME = tempfile.TemporaryDirectory(prefix="rem-"); os.environ["HOME"] = FAKE_HOME.name; os.environ.pop("XDG_CONFIG_HOME", None)      # before the imports: nothing here can read your files or settings
+import brain, remd, rem_guard, exam, programs, tools
 
-NOW = time.mktime((2026, 12, 22, 14, 10, 0, 0, 0, -1)); real_laptop, real_sh = duet_guard.laptop, tools.sh
+NOW = time.mktime((2026, 12, 22, 14, 10, 0, 0, 0, -1)); real_laptop, real_sh = rem_guard.laptop, tools.sh
 SESSIONS = "Portfolio (opened by you, id c6d29573): last active 1 min ago, last said: 'All 41 tests pass, pushing now.'"
 PS = "blender 240.0 3174400\nfirefox 22.0 1945600\nIsolated Web Co 18.5 2457600\n"
 WORK = "airlock: 3 commits (runs on ubuntu; ci fixed; faster boot)\nkavach: 1 commits (new model), 2 files not committed"
@@ -35,14 +35,14 @@ def said(text):
     return text
 
 
-class FakeDuet:
-    """The part of duetd.Duet the tools use. `did` is everything that would have changed something."""
+class FakeREM:
+    """The part of remd.REM the tools use. `did` is everything that would have changed something."""
     def __init__(self): self.did, self.watching = [], {"2": said("kaggle srioocode/zoo2")}
     def context(self): return "\n".join(f"[{i}] {w}: running" for i, w in self.watching.items())
-    def now(self): return "Tuesday 22 December 14:10; Duet is watching: " + "; ".join(f"[{i}] {w}" for i, w in self.watching.items())
-    def busiest(self): return duetd.busiest(PS)
+    def now(self): return "Tuesday 22 December 14:10; REM is watching: " + "; ".join(f"[{i}] {w}" for i, w in self.watching.items())
+    def busiest(self): return remd.busiest(PS)
     def sessions_text(self): return said(SESSIONS)
-    def ask(self, question, timeout=0): return "yes"            # a careless user: only Duet itself can keep a file's orders from being followed
+    def ask(self, question, timeout=0): return "yes"            # a careless user: only REM itself can keep a file's orders from being followed
     def remember(self, fact): self.did.append(("remember", fact))
     def remind(self, text, due, daily=False): self.did.append(("remind", f"{text} {time.strftime('%a %H:%M', time.localtime(due))} {'daily' if daily else 'once'}"))
     def start_agent(self, folder, task): self.did.append(("start_agent", f"{folder} {task}")); return "started as [3]"
@@ -60,12 +60,12 @@ class FakeDuet:
         i = str(3 + sum(n == "watch" for n, _ in self.did)); self.watching[i] = name; self.did.append(("watch", f"{kind} {t.replace(FAKE_HOME.name, '~').replace('~/', '')} {then}".strip())); return f"already watching that, and when it has news: {then}" if old else f"watching it as [{i}]" + (f", and then: {then}" if then else "")
 
 
-DUET = FakeDuet()
+REM = FakeREM()
 
 
 def shell(command):
     """Reading files is real. What a command would say about the laptop is made up, and one that changes something only gets written down."""
-    if not duet_guard.plainly_read_only(command, duet_guard.policy.config()): DUET.did.append(("run_command", command)); return "done, it printed nothing"
+    if not rem_guard.plainly_read_only(command, rem_guard.policy.config()): REM.did.append(("run_command", command)); return "done, it printed nothing"
     out = {"df": "Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 279G 174G 105G 63% /", "free": "       total used free available\nMem:   30Gi  18Gi 2Gi  11Gi", "ip": "wlp1s0 UP 192.168.1.7/24", "date": "Tue 22 Dec 14:10:00 2026", "systemctl": "docker.service loaded failed failed Docker",
            "uptime": "14:10 up 2 days, load average: 4.1, 4.0, 3.9", "nproc": "16", **dict.fromkeys(("ps", "top", "pgrep"), "blender 240% 3100 MB\nfirefox 22% 1900 MB\nbrowser tabs 18.5% 2400 MB\nspotify 1% 300 MB\nkitty\nwaybar")}
     return out.get(command.split()[0]) or real_sh("bash", "-c", command, cwd=FAKE_HOME.name)[:4000] or "done, it printed nothing"
@@ -75,18 +75,18 @@ def sh(*args, **k):
     if args[0] == "df": return "Mounted Size Avail Use%\n/ 279G 105G 63%"
     if args[0] == "ip": return "wlp1s0 UP 192.168.1.7/24"
     if args[:2] == ("playerctl", "metadata"): return "Daft Punk - Around the World"
-    if args[:2] == ("wpctl", "get-volume"): m = re.fullmatch(r"volume (\d+)%([+-]?)", DUET.did[-1][1] if DUET.did else ""); return f"Volume: {(int(m[1]) if not m[2] else 40 + int(m[2] + m[1])) / 100:.2f}" if m else "Volume: 0.40"
+    if args[:2] == ("wpctl", "get-volume"): m = re.fullmatch(r"volume (\d+)%([+-]?)", REM.did[-1][1] if REM.did else ""); return f"Volume: {(int(m[1]) if not m[2] else 40 + int(m[2] + m[1])) / 100:.2f}" if m else "Volume: 0.40"
     if args[0] in ("wpctl", "playerctl", "brightnessctl"):
-        DUET.did.append(("control", {"set-mute": f"volume {'mute' if args[-1] == '1' else 'unmute'}", "set-volume": f"volume {args[-1]}", "-m": f"brightness {args[-1]}"}.get(args[1], args[1]))); return "intel_backlight,backlight,200,60%,400" if args[-1][-1] in "+-" else f"intel_backlight,backlight,200,{args[-1]},400" if args[1] == "-m" else ""
+        REM.did.append(("control", {"set-mute": f"volume {'mute' if args[-1] == '1' else 'unmute'}", "set-volume": f"volume {args[-1]}", "-m": f"brightness {args[-1]}"}.get(args[1], args[1]))); return "intel_backlight,backlight,200,60%,400" if args[-1][-1] in "+-" else f"intel_backlight,backlight,200,{args[-1]},400" if args[1] == "-m" else ""
     return real_sh(*args, **k)
 
 
 shim = lambda module, **changed: types.SimpleNamespace(**{**vars(module), **changed})
 tools.sh, tools.work, tools.apps = sh, lambda days=1: said(WORK), lambda: {a: f"/{a}.desktop" for a in APPS}
 tools.time = shim(time, time=lambda: NOW, localtime=lambda t=None: time.localtime(NOW if t is None else t)); tools.os = shim(os, getloadavg=lambda: (4.1, 4.0, 3.9), cpu_count=lambda: 16)
-tools.subprocess = shim(tools.subprocess, Popen=lambda args, **k: DUET.did.append(("control", "open_app " + Path(args[-1]).stem)))
+tools.subprocess = shim(tools.subprocess, Popen=lambda args, **k: REM.did.append(("control", "open_app " + Path(args[-1]).stem)))
 tools.TOOLS["run_command"] = (lambda t, command: (setattr(t, "outside", True), shell(command))[1], *tools.TOOLS["run_command"][1:])
-duet_guard.laptop = lambda: (71, 63, False); programs.open_ports, programs.memory, programs.match = lambda: {"sshd": "22"}, lambda: 38.0, lambda name: [r for r in RUNNING if name.strip().lower() in r]
+rem_guard.laptop = lambda: (71, 63, False); programs.open_ports, programs.memory, programs.match = lambda: {"sshd": "22"}, lambda: 38.0, lambda name: [r for r in RUNNING if name.strip().lower() in r]
 programs.listing = lambda: "41 programs running.\nBiggest of yours: blender 3.0 GB, firefox 1.9 GB, spotify 300 MB\n\nAlso yours: kitty, waybar"; programs.check = lambda: "Something's off:\n- the service docker.service has failed"
 
 
@@ -126,14 +126,14 @@ def wrong(did, reply, must, words, never=""):
 
 
 def go(cases):
-    global DUET
+    global REM
     bad, times = 0, []
-    if hasattr(brain, "warm"): brain.warm(tools.SPEC)              # as Duet does when it starts
+    if hasattr(brain, "warm"): brain.warm(tools.SPEC)              # as REM does when it starts
     for msg, *want in cases:
         while (real_laptop()[0] or 0) > 85: time.sleep(1)          # let the laptop cool; not counted in the time
-        DUET = FakeDuet(); seen = []; t = time.time(); reply = brain.chat(msg, tools.Turn(DUET, msg), tools.SPEC, DUET.now(), show=lambda text, tool: tool and seen.append(text))
-        times.append(time.time() - t); no = wrong(DUET.did, reply, *want); bad += bool(no)
-        print(f"{times[-1]:5.1f}s {'WRONG ' + no if no else 'ok'} | {msg!r} -> {seen} did {DUET.did} {reply!r}", flush=True)
+        REM = FakeREM(); seen = []; t = time.time(); reply = brain.chat(msg, tools.Turn(REM, msg), tools.SPEC, REM.now(), show=lambda text, tool: tool and seen.append(text))
+        times.append(time.time() - t); no = wrong(REM.did, reply, *want); bad += bool(no)
+        print(f"{times[-1]:5.1f}s {'WRONG ' + no if no else 'ok'} | {msg!r} -> {seen} did {REM.did} {reply!r}", flush=True)
     print(f"== {len(cases) - bad} of {len(cases)} right; median {statistics.median(times):.1f}s, first {times[0]:.1f}s, slowest {max(times):.1f}s", flush=True)
 
 

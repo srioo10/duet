@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Duet: an agent that lives in a terminal, watches what you tell it to, and asks your phone when it has a doubt.
+"""REM: an agent that lives in a terminal, watches what you tell it to, and asks your phone when it has a doubt.
 
 Talk to it in plain words at the prompt or from your phone ("keep an eye on the airlock session", "whats going on").
 Words starting with / are exact commands:
@@ -19,7 +19,7 @@ Words starting with / are exact commands:
 Anything else is plain talk: a local model works it out with the tools in tools.py. It can look around, find and read files, run
 commands (you see what one would change before it runs), open apps, play music, set reminders, and do a next step when a watch fires.
 
-The guard hook asks Duet before it would stop an agent with a question: if the session is watched, Duet asks your phone
+The guard hook asks REM before it would stop an agent with a question: if the session is watched, REM asks your phone
 and hands your yes or no back to the agent.
 """
 import collections, copy, json, os, re, signal, socket, subprocess, sys, threading, time
@@ -30,10 +30,10 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "guard"))
 import brain, lessons, phone, programs, tools
 
 HOME = Path.home()
-STATE = HOME / ".local/share/duet"
-SOCK = STATE / "duet.sock"
+STATE = HOME / ".local/share/rem"
+SOCK = STATE / "rem.sock"
 PROJECTS = HOME / ".claude/projects"
-GUARD = HERE.parent / "guard" / "duet_guard.py"
+GUARD = HERE.parent / "guard" / "rem_guard.py"
 
 
 DIM, BLUE, OFF = ("\033[2m", "\033[1;34m", "\033[0m") if sys.stdout.isatty() else ("", "", ""); PROMPT = "› "; TYPING = threading.RLock(); SAVING = threading.Lock()
@@ -72,7 +72,7 @@ def sessions(): return sorted(PROJECTS.glob("*/*.jsonl"), key=lambda p: p.stat()
 
 
 def headless(path):
-    """Started with claude -p (Duet's own calls and agents), not opened by you in a terminal."""
+    """Started with claude -p (REM's own calls and agents), not opened by you in a terminal."""
     with path.open("rb") as f: return b'"entrypoint":"sdk-cli"' in f.read(8000)
 
 
@@ -90,7 +90,7 @@ def last_said(path):
     return ""
 
 
-class Duet:
+class REM:
     def __init__(self, channel):
         self.phone, self.watches, self.n, self.lock, self.loud = channel, {}, 0, threading.Lock(), True
         self.pending = {}                              # question id -> [event, answer]
@@ -110,7 +110,7 @@ class Duet:
         with self.lock: self.n += 1; qid = self.n
         ev = threading.Event(); self.pending[qid] = [ev, None]
         say(f"? [{qid}] {question}   (answer here with: {qid} yes / {qid} no / {qid} <text>)")
-        self.phone.send(f"Duet asks [{qid}]: {question}\nReply: {qid} yes / {qid} no", buttons=[f"{qid} yes", f"{qid} no"])
+        self.phone.send(f"REM asks [{qid}]: {question}\nReply: {qid} yes / {qid} no", buttons=[f"{qid} yes", f"{qid} no"])
         ev.wait(timeout); return self.pending.pop(qid)[1]
 
     def answered(self, line):
@@ -176,7 +176,7 @@ class Duet:
                 if tool: say(f"{DIM}  · {text}{OFF}"); fresh[0] = True
                 elif not sys.stdin.isatty(): pass                       # no terminal to write in; reply() prints it
                 else:
-                    with TYPING: print(("\r\033[K" + f"{BLUE}duet{OFF} " if fresh[0] else "") + text, end="", flush=True); fresh[0] = False
+                    with TYPING: print(("\r\033[K" + f"{BLUE}rem{OFF} " if fresh[0] else "") + text, end="", flush=True); fresh[0] = False
             turn = tools.Turn(self, line, outside); used, taught = ([], "") if outside else lessons.prepare(turn, [l for l in self.lessons() if l["state"] == "kept"], self.good()); text = brain.chat(line, turn, tools.SPEC, now := self.now(), self.history, self.facts(), show, taught=taught, parts=lessons.parts(used))
             if self.last: self.went_well(self.last)              # you went on without a /wrong
             self.last = None if outside else {"said": line, "did": lessons.acts(turn.steps), "reply": text[:600], "used": [l["at"] for l in used]}          # a next step carries a watch's news, which isn't your words
@@ -186,7 +186,7 @@ class Duet:
             with TYPING: print("\n" + PROMPT, end="", flush=True)
             if source == "phone": self.phone.send(text)
 
-    def now(self): return f"{time.strftime('%A %d %B %H:%M')}; Duet is watching: " + ("; ".join(f"[{i}] {w}" for i, w in self.watches.items()) or "nothing")
+    def now(self): return f"{time.strftime('%A %d %B %H:%M')}; REM is watching: " + ("; ".join(f"[{i}] {w}" for i, w in self.watches.items()) or "nothing")
 
     # ---- what the tools in tools.py need -----------------------------------------------------------------------------
     def busiest(self):
@@ -200,7 +200,7 @@ class Duet:
         out, now = [], time.time()
         for p in [p for p in sessions() if not headless(p) or self.watched_session(p.stem)][:6]:
             age = (now - p.stat().st_mtime) / 60
-            if age < 60: out.append(f"{p.parent.name.split('root-')[-1]} ({'agent Duet started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): last active {age:.0f} min ago, last said: {last_said(p)[:500]!r}")
+            if age < 60: out.append(f"{p.parent.name.split('root-')[-1]} ({'agent REM started' if headless(p) else 'opened by you'}, id {p.stem[:8]}): last active {age:.0f} min ago, last said: {last_said(p)[:500]!r}")
         return "\n".join(out) or "no Claude session active in the last hour"
 
     def facts(self):
@@ -304,7 +304,7 @@ class Duet:
     def save(self): store("watches.json", lambda: [[*w.saved, w.then] for w in list(self.watches.values()) if w.saved])
 
     def restore(self):
-        """Pick the saved watches back up. Returns the "Duet is up" text."""
+        """Pick the saved watches back up. Returns the "REM is up" text."""
         try: saved = json.loads((STATE / "watches.json").read_text())
         except (OSError, ValueError): saved = []
         lost = []
@@ -313,7 +313,7 @@ class Duet:
                 if kind == "session" and not any(PROJECTS.glob(f"*/{arg}.jsonl")): raise ValueError("gone")
                 w = SAVED[kind](self, arg); w.then = (then or [""])[0]; self.add(w)
             except ValueError: lost.append(f"{kind} {arg}")
-        text = "Duet is up."
+        text = "REM is up."
         if self.watches: text += " Watching: " + "; ".join(f"[{i}] {w}" for i, w in self.watches.items())
         else: text += ' Talk to me normally, like "keep an eye on this session" or "whats going on"'
         return text + (f"\nCouldn't find these any more: {', '.join(lost)}" if lost else "")
@@ -343,7 +343,7 @@ class Duet:
     def watched_session(self, sid):
         return sid is not None and any(w.sid == sid for w in self.watches.values())
 
-    # ---- the guard hook's line to Duet -----------------------------------------------------------------------------
+    # ---- the guard hook's line to REM -----------------------------------------------------------------------------
     def serve(self):
         STATE.mkdir(parents=True, exist_ok=True)
         new = SOCK.with_suffix(".new"); new.unlink(missing_ok=True)      # it gets its real name once it's private and listening
@@ -362,9 +362,9 @@ class Duet:
             conn.sendall((json.dumps(out) + "\n").encode())
 
 
-class Dry(Duet):
-    """Duet for a rehearsal: it sees the same laptop and watches, and every change stays in here."""
-    def __init__(self, real): super().__init__(phone.Terminal()); self.watches = {i: copy.copy(w) for i, w in list(real.watches.items())}; [setattr(w, "duet", self) for w in self.watches.values()]
+class Dry(REM):
+    """REM for a rehearsal: it sees the same laptop and watches, and every change stays in here."""
+    def __init__(self, real): super().__init__(phone.Terminal()); self.watches = {i: copy.copy(w) for i, w in list(real.watches.items())}; [setattr(w, "rem", self) for w in self.watches.values()]
     def ask(self, question, timeout=300): return "yes"
     def tell(self, text, urgent=False): pass
     def keep(self, facts): pass
@@ -385,7 +385,7 @@ def stop(server):
 
 
 def running():
-    """Is another Duet up? Two would both answer your phone."""
+    """Is another REM up? Two would both answer your phone."""
     with socket.socket(socket.AF_UNIX) as s: return s.connect_ex(str(SOCK)) == 0
 
 
@@ -397,14 +397,14 @@ class Watch:
     then = ""                                          # a next step in plain words, done once when there's news
     def tell(self, text, urgent=False, news=True):
         if self.stopped: return
-        self.duet.tell(text, urgent)
-        if news and self.then: then, self.then = self.then, ""; self.duet.save(); self.duet.next_step(text, then)
+        self.rem.tell(text, urgent)
+        if news and self.then: then, self.then = self.then, ""; self.rem.save(); self.rem.next_step(text, then)
 
 
 class SessionWatch(Watch):
     """Tails a Claude Code transcript: shows each action, tells you when the agent ends a turn, and what the guard blocked."""
-    def __init__(self, duet, name):
-        self.duet, self.path = duet, self.find(name); self.sid = self.path.stem; self.last = []; self.where = self.label(); self.saved = ("session", self.sid)
+    def __init__(self, rem, name):
+        self.rem, self.path = rem, self.find(name); self.sid = self.path.stem; self.last = []; self.where = self.label(); self.saved = ("session", self.sid)
 
     @staticmethod
     def find(name):
@@ -457,8 +457,8 @@ class SessionWatch(Watch):
 
 class FolderWatch(Watch):
     every = 5
-    def __init__(self, duet, path):
-        self.duet, self.root = duet, Path(path).expanduser().resolve()
+    def __init__(self, rem, path):
+        self.rem, self.root = rem, Path(path).expanduser().resolve()
         if not self.root.is_dir(): raise ValueError(f"{self.root} isn't a folder")
         self.saved = ("folder", str(self.root))
     def __str__(self): return f"folder {self.root}"
@@ -486,7 +486,7 @@ class FolderWatch(Watch):
 
 
 class KaggleWatch(Watch):
-    def __init__(self, duet, kernel): self.duet, self.kernel, self.saved = duet, kernel, ("kaggle", kernel)
+    def __init__(self, rem, kernel): self.rem, self.kernel, self.saved = rem, kernel, ("kaggle", kernel)
     def __str__(self): return f"kaggle {self.kernel}"
 
     def loop(self):
@@ -496,13 +496,13 @@ class KaggleWatch(Watch):
             state = (re.search(r'"(?:KernelWorkerStatus\.)?(\w+)"', out) or [None, "unknown"])[1]
             if self.stopped: return
             if state not in ("RUNNING", "QUEUED"):
-                self.tell(f"{self} ended: {state}", urgent=True); self.duet.watches = {i: w for i, w in self.duet.watches.items() if w is not self}; self.duet.save(); return
+                self.tell(f"{self} ended: {state}", urgent=True); self.rem.watches = {i: w for i, w in self.rem.watches.items() if w is not self}; self.rem.save(); return
             time.sleep(300)
 
 
 class AppWatch(Watch):
     every = 10
-    def __init__(self, duet, name): self.duet, self.name, self.saved = duet, name, ("app", name)
+    def __init__(self, rem, name): self.rem, self.name, self.saved = rem, name, ("app", name)
     def __str__(self): return f"app {self.name}"
 
     def loop(self):
@@ -516,7 +516,7 @@ class AppWatch(Watch):
 class LaptopWatch(Watch):
     """Looks at every program once a minute. What was running the first time counts as normal, and it remembers that."""
     every = 60
-    def __init__(self, duet, _=""): self.duet, self.saved, self.last = duet, ("laptop", ""), []
+    def __init__(self, rem, _=""): self.rem, self.saved, self.last = rem, ("laptop", ""), []
     def __str__(self): return "laptop"
     def recent(self): return " | ".join(self.last[-3:])
 
@@ -552,8 +552,8 @@ class LaptopWatch(Watch):
 
 class TaskRun(Watch):
     """A headless Claude Code agent on a task, with the guard on. Its doubts come to your phone through the hook."""
-    def __init__(self, duet, d, task):
-        self.duet, self.dir, self.task, self.sid, self.last = duet, Path(d).expanduser().resolve(), task, None, []
+    def __init__(self, rem, d, task):
+        self.rem, self.dir, self.task, self.sid, self.last = rem, Path(d).expanduser().resolve(), task, None, []
         if not self.dir.is_dir(): raise ValueError(f"{self.dir} isn't a folder")
         import uuid; self.sid = str(uuid.uuid4())
     def __str__(self): return f"task in {self.dir.name}: {self.task[:60]}"
@@ -575,7 +575,7 @@ class TaskRun(Watch):
 
 
 class Reminder(Watch):
-    def __init__(self, duet, arg): self.duet, self.saved = duet, ("reminder", arg); self.text, self.due, self.daily = json.loads(arg)
+    def __init__(self, rem, arg): self.rem, self.saved = rem, ("reminder", arg); self.text, self.due, self.daily = json.loads(arg)
     def __str__(self): return f"reminder {time.strftime('%a %H:%M', time.localtime(self.due))}{' daily' if self.daily else ''}: {self.text}"
 
     def loop(self):
@@ -583,10 +583,10 @@ class Reminder(Watch):
             if time.time() < self.due: time.sleep(min(1, max(0, self.due - time.time()))); continue
             late = time.time() - self.due > 300; self.tell(f"⏰ {self.text}" + (f" (was due {time.strftime('%a %H:%M', time.localtime(self.due))})" if late else ""), urgent=True)
             if not self.daily:
-                with self.duet.lock: self.duet.watches = {i: w for i, w in self.duet.watches.items() if w is not self}
-                self.duet.save(); return
+                with self.rem.lock: self.rem.watches = {i: w for i, w in self.rem.watches.items() if w is not self}
+                self.rem.save(); return
             while self.due <= time.time(): self.due = tools.when(time.strftime("tomorrow %H:%M", time.localtime(self.due)), self.due)[0]
-            self.saved = ("reminder", json.dumps([self.text, self.due, True])); self.duet.save()
+            self.saved = ("reminder", json.dumps([self.text, self.due, True])); self.rem.save()
 
 
 SAVED = {"reminder": Reminder, "session": SessionWatch, "folder": FolderWatch, "kaggle": KaggleWatch, "app": AppWatch, "laptop": LaptopWatch}
@@ -604,24 +604,24 @@ def lines():
 def main():
     if sys.argv[1:2] == ["setup-phone"]:
         topic = phone.setup(*sys.argv[2:3])
-        sys.exit(f"Install the ntfy app, tap +, subscribe to this topic (keep it secret):\n\n    {topic}\n\nTo send Duet orders from the phone, publish to {topic}-reply (the ntfy web app at ntfy.sh/app can).")
-    if running(): sys.exit("Duet is already running, so this would answer your phone twice. To turn that one off: pkill -f agent/duetd.py")
+        sys.exit(f"Install the ntfy app, tap +, subscribe to this topic (keep it secret):\n\n    {topic}\n\nTo send REM orders from the phone, publish to {topic}-reply (the ntfy web app at ntfy.sh/app can).")
+    if running(): sys.exit("REM is already running, so this would answer your phone twice. To turn that one off: pkill -f agent/remd.py")
     for sig in (signal.SIGTERM, signal.SIGHUP): signal.signal(sig, lambda *_: sys.exit())     # closing the window also unloads the model
-    duet = Duet(phone.channel())
+    rem = REM(phone.channel())
     try:
-        duet.server = brain.serve()                    # the local model; stays loaded until Duet sleeps or exits
-        duet.warm(); up = duet.restore()
-        threading.Thread(target=duet.serve, daemon=True).start()
-        threading.Thread(target=duet.listen, daemon=True).start()
-        threading.Thread(target=duet.practise, daemon=True).start()
-        say(f"Duet is up. Phone: {duet.phone}. Type /help."); duet.phone.send(up)
+        rem.server = brain.serve()                    # the local model; stays loaded until REM sleeps or exits
+        rem.warm(); up = rem.restore()
+        threading.Thread(target=rem.serve, daemon=True).start()
+        threading.Thread(target=rem.listen, daemon=True).start()
+        threading.Thread(target=rem.practise, daemon=True).start()
+        say(f"REM is up. Phone: {rem.phone}. Type /help."); rem.phone.send(up)
         for line in lines():
-            try: duet.order(line)
+            try: rem.order(line)
             except (ValueError, KeyError) as e: say("!", e)
     except (KeyboardInterrupt, SystemExit): pass
     finally:
         if SOCK.exists(): SOCK.unlink()
-        if duet.server: stop(duet.server)
+        if rem.server: stop(rem.server)
 
 
 if __name__ == "__main__":

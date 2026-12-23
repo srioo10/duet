@@ -1,3 +1,0 @@
-#!/bin/sh
-# Start Duet in this terminal. Its brain is llama.cpp's server with the model in ~/.cache/duet-models (see README).
-exec python3 "$(dirname "$(readlink -f "$0")")/duetd.py" "$@"

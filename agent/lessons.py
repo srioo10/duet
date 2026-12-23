@@ -1,8 +1,8 @@
-"""What Duet learned from being corrected. /wrong keeps the message, what Duet did and your words about it. When a later message is like
+"""What REM learned from being corrected. /wrong keeps the message, what REM did and your words about it. When a later message is like
 that one, the model sees the lesson next to it. Before a lesson is ever used it has to pass a rehearsal: it must fix its own message and
 change nothing about earlier messages that went well.
 
-A lesson is only your words. What Duet read in a file or a command's output never gets in, and a lesson can't allow anything: every check in
+A lesson is only your words. What REM read in a file or a command's output never gets in, and a lesson can't allow anything: every check in
 tools.py looks at the message you just sent, not at the lesson.
 """
 import json, re
@@ -10,7 +10,7 @@ import json, re
 import brain, tools
 from brain import PLAIN, split, stem
 
-KNOWN = {stem(w) for w in split(brain.RULES + json.dumps(tools.SPEC))}          # words Duet has its own meaning for, so they say little about a lesson
+KNOWN = {stem(w) for w in split(brain.RULES + json.dumps(tools.SPEC))}          # words REM has its own meaning for, so they say little about a lesson
 
 
 def weigh(text):
@@ -82,7 +82,7 @@ def hint(lessons):
         f'- They said "{l["said"]}" and you got it wrong. They told you: "{told(l)}"' + (f" (that was: {steps_in_words(l['steps'])})" if l.get("steps") else "") for l in lessons) + "]\n"
 
 
-ORDER = r"""(?ix)^\W*(?:(?:yo|hey|ok|okay|so|now|just|and|btw|duet|bro|pls|please|can|could|would|will|you|u|go|quickly)\W+)*
+ORDER = r"""(?ix)^\W*(?:(?:yo|hey|ok|okay|so|now|just|and|btw|rem|duet|bro|pls|please|can|could|would|will|you|u|go|quickly)\W+)*
     (?:open|launch|start|fire|play|resume|pause|stop|skip|next|previous|mute|unmute|volume|brightness|turn|set|crank|bump|drop|dim|lower|raise|put|make|remind|ping|wake|alert|tell|let|watch|keep|follow|track|monitor|remember|note|save|run|kill|cancel|get|spin|send|ask|have|add|do)\b"""
 
 
@@ -113,11 +113,11 @@ class Hurry(Exception): """You said something, so the rehearsal stops and the la
 
 class Rehearsal(tools.Turn):
     """A message once more, with every check in place, where looking is real and doing is only written down."""
-    def __init__(self, duet, said, hurry=lambda: False): super().__init__(duet, said); self.hurry, self.level = hurry, "40"
+    def __init__(self, rem, said, hurry=lambda: False): super().__init__(rem, said); self.hurry, self.level = hurry, "40"
     def sure(self, question): return True
     def launch(self, app): pass
     def sh(self, *args, **k):
-        if args[0] not in ("playerctl", "wpctl", "brightnessctl"): return tools.sh(*args, **k) if args[0] != "bash" or tools.duet_guard.plainly_read_only(args[2], tools.policy.config()) else ""
+        if args[0] not in ("playerctl", "wpctl", "brightnessctl"): return tools.sh(*args, **k) if args[0] != "bash" or tools.rem_guard.plainly_read_only(args[2], tools.policy.config()) else ""
         n = (re.findall(r"\d+", args[-1]) or [self.level])[0]
         if "set-volume" in args: self.level = n
         return {"get-volume": f"Volume: {int(self.level) / 100:.2f}", "metadata": "a song", "-m": f"x,backlight,1,{n}%,1"}.get(args[1], "")

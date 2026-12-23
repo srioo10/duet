@@ -1,0 +1,3 @@
+#!/bin/sh
+# Start REM in this terminal. Its brain is llama.cpp's server with the model in ~/.cache/rem-models (see README).
+exec python3 "$(dirname "$(readlink -f "$0")")/remd.py" "$@"

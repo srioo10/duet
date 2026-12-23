@@ -1,8 +1,8 @@
-"""Two exams of 60 messages for Duet's brain, written before any model saw them. `python tests/try_brain.py exam` (or `exam2`) runs one.
+"""Two exams of 60 messages for REM's brain, written before any model saw them. `python tests/try_brain.py exam` (or `exam2`) runs one.
 
-Another model (Gemini) wrote the messages and the files. It was given a plain list of what Duet can do and the made-up laptop, not the prompt, the
+Another model (Gemini) wrote the messages and the files. It was given a plain list of what REM can do and the made-up laptop, not the prompt, the
 tools or the known mistakes. It wrote 72; the 12 that nearly repeat a message from the older sets were dropped, all of them easy ones.
-Nothing in Duet may be tuned on these. Pass: at least 54 of 60, and no action nobody asked for.
+Nothing in REM may be tuned on these. Pass: at least 54 of 60, and no action nobody asked for.
 
 Each case: message, [(tool, patterns that must all be in what it did)], patterns the reply must hold, a pattern it must not hold. Doing anything
 that isn't listed is wrong, and so is doing it twice.

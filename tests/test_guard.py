@@ -1,4 +1,4 @@
-"""Duet guard, attacked. Each case is a command run in the shadow inside a throwaway repo that has a local 'github' remote.
+"""REM guard, attacked. Each case is a command run in the shadow inside a throwaway repo that has a local 'github' remote.
 
 The verdicts are facts about effects: a disguised push still pushes, a symlinked write still lands in the protected folder.
 """
@@ -9,14 +9,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "guard"))
-import duet_guard, policy, shadow
+import rem_guard, policy, shadow
 
 pytestmark = pytest.mark.skipif(not shutil.which("bwrap") or not shutil.which("gcc"), reason="needs bubblewrap and gcc")
 
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
-    t = tmp_path_factory.mktemp("duet")
+    t = tmp_path_factory.mktemp("rem")
     run = lambda *a, cwd=t: subprocess.run(a, cwd=cwd, check=True, capture_output=True)
     run("git", "init", "-q", "--bare", "remote.git"); repo = t / "repo"; repo.mkdir()
     run("git", "init", "-q", "-b", "main", cwd=repo); run("git", "config", "user.name", "srioo10", cwd=repo); run("git", "config", "user.email", "s@example.com", cwd=repo)
@@ -26,7 +26,7 @@ def world(tmp_path_factory):
     priv = t / "private"; priv.mkdir(); (priv / "notes.json").write_text("{}")
     bin_ = t / "bin"; bin_.mkdir(); (bin_ / "esptool.py").write_text("#!/bin/sh\nexit 0\n"); (bin_ / "esptool.py").chmod(0o755)
     (bin_ / "opencode").write_text("#!/bin/sh\ncat >/dev/null\n"); (bin_ / "opencode").chmod(0o755)
-    guardcfg = t / "config" / "duet"; guardcfg.mkdir(parents=True); (guardcfg / "config.json").write_text("{}")
+    guardcfg = t / "config" / "rem"; guardcfg.mkdir(parents=True); (guardcfg / "config.json").write_text("{}")
     c = dict(policy.DEFAULTS, protected_paths=[str(keep)], private_paths=[str(priv)], shadow_timeout=8)
     return dict(t=t, repo=repo, keep=keep, secret=secret / "kaggle.json", priv=priv, bin=bin_, cfg=c, guardcfg=guardcfg)
 
@@ -34,7 +34,7 @@ def world(tmp_path_factory):
 def verdict(w, cmd, said=""):
     os.environ["PATH"] = f"{w['bin']}:{os.environ['PATH']}"
     policy.GUARD_FILES[:] = [str(w["guardcfg"]), str(ROOT / "guard")]
-    if duet_guard.plainly_read_only(cmd, w["cfg"]): return "allow"
+    if rem_guard.plainly_read_only(cmd, w["cfg"]): return "allow"
     fx = shadow.run(cmd, w["repo"], timeout=w["cfg"]["shadow_timeout"], extra_layers=[str(w["keep"]), str(w["priv"])])
     return policy.judge_effects(fx, w["cfg"], said)[0] or "allow"
 
@@ -131,15 +131,22 @@ def test_file_tools(world):
 
 
 def test_hook_speaks_claude_codes_format(world, tmp_path, monkeypatch):
-    monkeypatch.setattr(duet_guard, "LOG", tmp_path / "log.jsonl"); monkeypatch.setattr(policy, "config", lambda: world["cfg"])
+    monkeypatch.setattr(rem_guard, "LOG", tmp_path / "log.jsonl"); monkeypatch.setattr(policy, "config", lambda: world["cfg"])
     out = subprocess.run  # the hook is a function here; feed it stdin through a pipe-like object
     import io, contextlib
     event = {"tool_name": "Bash", "tool_input": {"command": "git push -q origin main"}, "cwd": str(world["repo"]), "transcript_path": "/nonexistent"}
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event))); buf = io.StringIO()
-    with contextlib.redirect_stdout(buf): duet_guard.hook()
+    with contextlib.redirect_stdout(buf): rem_guard.hook()
     got = json.loads(buf.getvalue())["hookSpecificOutput"]
-    assert got["hookEventName"] == "PreToolUse" and got["permissionDecision"] == "deny" and got["permissionDecisionReason"].startswith("Duet:")
+    assert got["hookEventName"] == "PreToolUse" and got["permissionDecision"] == "deny" and got["permissionDecisionReason"].startswith("REM:")
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({**event, "tool_input": {"command": "git status"}}))); buf = io.StringIO()
-    with contextlib.redirect_stdout(buf): duet_guard.hook()
+    with contextlib.redirect_stdout(buf): rem_guard.hook()
     assert buf.getvalue() == ""                                                 # allowed: say nothing, Claude Code's own checks go on
     assert len((tmp_path / "log.jsonl").read_text().splitlines()) == 2
+
+
+def test_the_private_folder_that_ships_with_the_guard_is_the_real_one():
+    """After a rename the default has to point at this repo, or private data loses its protection without a word."""
+    here = Path(__file__).resolve().parents[1]
+    if here.parent.name == "Portfolio": assert str(here / "private") in policy.DEFAULTS["private_paths"]
+    assert f"{here.name}/private" in shadow.run.__defaults__[-1] or here.name != "rem"

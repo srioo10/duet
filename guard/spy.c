@@ -1,4 +1,4 @@
-/* Loaded into every process in the shadow run (LD_PRELOAD). Logs what the command tries to do, one JSON line per event, to $DUET_SPY_LOG.
+/* Loaded into every process in the shadow run (LD_PRELOAD). Logs what the command tries to do, one JSON line per event, to $REM_SPY_LOG.
    Programs started, network connects, device and watched-file opens, signals. Statically linked programs bypass it; the guard asks in that case. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -30,7 +30,7 @@ static void put(const char *s, char *out, size_t *n, size_t cap) {          /* J
 }
 
 static void emit(const char *kind, const char *a, char *const argv[], const char *extra) {
-    const char *path = getenv("DUET_SPY_LOG"); if (!path && saved[1]) path = saved[1] + strlen("DUET_SPY_LOG="); if (!path) return;
+    const char *path = getenv("REM_SPY_LOG"); if (!path && saved[1]) path = saved[1] + strlen("REM_SPY_LOG="); if (!path) return;
     int e = errno; char buf[8192]; size_t n = 0;
     n += snprintf(buf, sizeof buf, "{\"pid\":%d,\"kind\":\"%s\",\"what\":\"", getpid(), kind); put(a ? a : "", buf, &n, sizeof buf - 64);
     n += snprintf(buf + n, sizeof buf - n, "\""); 
@@ -45,14 +45,14 @@ static void emit(const char *kind, const char *a, char *const argv[], const char
 static int watched(const char *p) {
     if (!p) return 0;
     if (!strncmp(p, "/dev/", 5) && strcmp(p, "/dev/null") && strcmp(p, "/dev/tty") && strncmp(p, "/dev/fd/", 8) && strcmp(p, "/dev/urandom") && strcmp(p, "/dev/random") && strcmp(p, "/dev/zero")) return 1;
-    const char *w = getenv("DUET_WATCH"); if (!w) return 0;                 /* colon-separated substrings, e.g. kaggle.json:.ssh/id_ */
+    const char *w = getenv("REM_WATCH"); if (!w) return 0;                 /* colon-separated substrings, e.g. kaggle.json:.ssh/id_ */
     char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", w);
     for (char *s = strtok(tmp, ":"); s; s = strtok(NULL, ":")) if (*s && strstr(p, s)) return 1;
     return 0;
 }
 
 /* The spy keeps itself loaded: if a command clears the environment (env -i, a fresh envp), put our variables back. */
-static const char *KEEP[] = {"LD_PRELOAD", "DUET_SPY_LOG", "DUET_WATCH", "GIT_TRACE2_EVENT", NULL};
+static const char *KEEP[] = {"LD_PRELOAD", "REM_SPY_LOG", "REM_WATCH", "GIT_TRACE2_EVENT", NULL};
 __attribute__((constructor)) static void remember(void) { for (int i = 0; KEEP[i]; i++) { const char *v = getenv(KEEP[i]); if (v) { size_t n = strlen(KEEP[i]) + strlen(v) + 2; saved[i] = malloc(n); if (saved[i]) snprintf(saved[i], n, "%s=%s", KEEP[i], v); } } }
 static void restore(void) { for (int i = 0; KEEP[i]; i++) if (saved[i] && !getenv(KEEP[i])) { emit("escape", KEEP[i], NULL, "restored"); setenv(KEEP[i], saved[i] + strlen(KEEP[i]) + 1, 1); } }
 static char **with_ours(char *const envp[]) {                       /* a copy of envp with our variables forced in */

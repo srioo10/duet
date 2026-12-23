@@ -1,9 +1,9 @@
-"""Does Duet get better from being corrected? `python tests/learn.py tests/learn.json` prints the learning curve. Needs the model.
+"""Does REM get better from being corrected? `python tests/learn.py tests/learn.json` prints the learning curve. Needs the model.
 
 The file holds families of messages from one made-up student. Each family is one thing they want: 2 messages to learn from, others where the same thing
-applies ("same"), and others that only look alike, where it must not ("not"). The messages to learn from arrive in rounds. When Duet gets one wrong it gets
-the student's own words through /wrong, and the lesson has to pass the rehearsal, all as in real use. The right answers never reach Duet. After each round
-every "same" and "not" message is asked in a fresh chat. Round 0 is Duet without lessons.
+applies ("same"), and others that only look alike, where it must not ("not"). The messages to learn from arrive in rounds. When REM gets one wrong it gets
+the student's own words through /wrong, and the lesson has to pass the rehearsal, all as in real use. The right answers never reach REM. After each round
+every "same" and "not" message is asked in a fresh chat. Round 0 is REM without lessons.
 A message whose prompt is letter for letter what it was in an earlier round keeps that answer: the model always writes the same one for it.
 """
 import json, re, statistics, sys, time
@@ -30,15 +30,15 @@ def ask(message, book, good):
     """One message in a fresh chat: what was done, the reply, the steps, the lessons it saw, the seconds."""
     turn = tools.Turn(None, message); used, taught = lessons.prepare(turn, book, good); key = message, taught, bool(steps_it_doubts(message, book)) and len(book) + len(good) / 1000
     if key not in ASKED:
-        cool(); turn.duet = T.DUET = T.FakeDuet(); t = time.time(); reply = brain.chat(message, turn, tools.SPEC, T.DUET.now(), taught=taught, parts=lessons.parts(used))
-        ASKED[key] = T.DUET.did, reply, turn.steps, time.time() - t
+        cool(); turn.rem = T.REM = T.FakeREM(); t = time.time(); reply = brain.chat(message, turn, tools.SPEC, T.REM.now(), taught=taught, parts=lessons.parts(used))
+        ASKED[key] = T.REM.did, reply, turn.steps, time.time() - t
     return (*ASKED[key][:3], used, ASKED[key][3])
 
 
 def steps_it_doubts(message, book): return [l for l in book if l.get("off")] if not re.search(lessons.ORDER, message) else []
 
 
-def dry(): cool(); T.DUET = T.FakeDuet(); return T.DUET
+def dry(): cool(); T.REM = T.FakeREM(); return T.REM
 
 
 def mark(m, did, reply): return T.wrong(did, reply, [must(d) for d in m["does"]], tuple(m["has"]), m["lacks"])
@@ -65,7 +65,7 @@ def learn(families, rounds=4):
             for l in book:
                 if l in used: l["not_for"].append(m["say"])
             new = {**ex, "at": len(book), "wrong": m["wrong"], "reply": reply[:600], "state": "new", "why": "", "steps": [], "not_for": []}
-            new["state"], new["why"], new["steps"], new["off"] = lessons.rehearse(new, live, good, dry, T.FakeDuet().now()); book.append(new)
+            new["state"], new["why"], new["steps"], new["off"] = lessons.rehearse(new, live, good, dry, T.FakeREM().now()); book.append(new)
             print(f"r{n + 1} learn WRONG {no} | {m['say']!r} did {did} {reply!r} /wrong {m['wrong']!r} => {new['state']} {new['why']} {new['steps']}{' (a dont)' if new['off'] else ''}", flush=True)
         score(families, [l for l in book if l["state"] == "kept"], good, n + 1)
 

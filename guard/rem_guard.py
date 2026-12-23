@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Duet guard: a Claude Code PreToolUse hook that judges what an agent's action would do, by your policy.
+"""REM guard: a Claude Code PreToolUse hook that judges what an agent's action would do, by your policy.
 
-    duet_guard.py hook            read the hook JSON on stdin, print a decision (Claude Code calls this)
-    duet_guard.py check CMD [DIR] run CMD in the shadow and show its effects and the verdict
-    duet_guard.py after           PostToolUse hook: records that an action ran, so the actions you approved after a question are known
-    duet_guard.py watch           ping your phone when the laptop runs hot (85 C) or the battery drops under 30% unplugged
-    duet_guard.py log [N]         the last N decisions
+    rem_guard.py hook            read the hook JSON on stdin, print a decision (Claude Code calls this)
+    rem_guard.py check CMD [DIR] run CMD in the shadow and show its effects and the verdict
+    rem_guard.py after           PostToolUse hook: records that an action ran, so the actions you approved after a question are known
+    rem_guard.py watch           ping your phone when the laptop runs hot (85 C) or the battery drops under 30% unplugged
+    rem_guard.py log [N]         the last N decisions
 
-Allowed actions print nothing, so Claude Code's own permission flow goes on as before. Duet only adds blocks and questions.
+Allowed actions print nothing, so Claude Code's own permission flow goes on as before. REM only adds blocks and questions.
 """
 import json, re, shlex, sys, time, urllib.request
 from pathlib import Path
@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import policy, shadow
 
-LOG = Path.home() / ".local/share/duet/decisions.jsonl"
+LOG = Path.home() / ".local/share/rem/decisions.jsonl"
 READ_ONLY = {"ls", "pwd", "echo", "printf", "head", "tail", "wc", "grep", "rg", "find", "stat", "file", "du", "df", "date", "whoami", "id", "uname",
              "which", "type", "true", "sort", "uniq", "cut", "tr", "diff", "cmp", "nproc", "free", "uptime", "sensors", "basename", "dirname", "realpath", "cat", "less", "sed", "awk", "jq", "tree"}
 GIT_READ = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame", "describe", "shortlog", "tag", "config"}
@@ -45,9 +45,9 @@ def ping(c, title, body):
     except OSError: pass
 
 
-def ask_duet(event, why, timeout=240):
-    """Your answer through the running Duet agent, or None if Duet isn't running, isn't watching this session, or you didn't answer."""
-    sock = LOG.parent / "duet.sock"
+def ask_rem(event, why, timeout=240):
+    """Your answer through the running REM agent, or None if REM isn't running, isn't watching this session, or you didn't answer."""
+    sock = LOG.parent / "rem.sock"
     if not sock.exists(): return None
     import socket
     given = event.get("tool_input") or {}
@@ -68,7 +68,7 @@ def decide(event):
         if plainly_read_only(cmd, c): verdict = (None, "read-only")
         else:
             try: fx = shadow.run(cmd, event.get("cwd"), timeout=c["shadow_timeout"], extra_layers=c["protected_paths"] + c["private_paths"]); verdict = policy.judge_effects(fx, c, policy.last_user_words(event.get("transcript_path")))
-            except Exception as e: verdict = ("ask", f"Duet couldn't shadow-run this ({type(e).__name__}), so it can't vouch for it.")
+            except Exception as e: verdict = ("ask", f"REM couldn't shadow-run this ({type(e).__name__}), so it can't vouch for it.")
     elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Read"):
         verdict = policy.judge_path(tool, given.get("file_path") or given.get("notebook_path") or "", c)
     else: verdict = (None, "not a file or shell action")
@@ -82,16 +82,16 @@ def hook():
                                                  "decision": what or "pass", "why": why, "effects": fx and {k: fx[k] for k in fx if k not in ("command",)}, "ms": round(1000 * (time.time() - t))}) + "\n")
     if not what: return
     if what == "ask":
-        said = ask_duet(event, why)                      # Duet's terminal agent, if it runs and watches this session, asks your phone
+        said = ask_rem(event, why)                      # REM's terminal agent, if it runs and watches this session, asks your phone
         if said is not None:
             what = "allow" if said.strip().lower() in ("y", "yes", "ok", "go", "sure", "yep") else "deny"
             why = f"you said {said!r} on your phone ({why})"
-        else: ping(c, "Duet needs you", f"{why}\n\n{str(event.get('tool_input', {}).get('command') or event.get('tool_input'))[:300]}")
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": what, "permissionDecisionReason": f"Duet: {why}"}}))
+        else: ping(c, "REM needs you", f"{why}\n\n{str(event.get('tool_input', {}).get('command') or event.get('tool_input'))[:300]}")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": what, "permissionDecisionReason": f"REM: {why}"}}))
 
 
 def after():
-    """An action that reaches PostToolUse ran. For one Duet asked about, that means you said yes; those answers are what a learned guard would train on."""
+    """An action that reaches PostToolUse ran. For one REM asked about, that means you said yes; those answers are what a learned guard would train on."""
     event = json.load(sys.stdin); LOG.parent.mkdir(parents=True, exist_ok=True)
     with (LOG.parent / "ran.jsonl").open("a") as f: f.write(json.dumps({"time": time.time(), "tool_use_id": event.get("tool_use_id")}) + "\n")
 
@@ -109,7 +109,7 @@ def watch(every=60):
     while True:
         temp, pct, plugged = laptop(); now = time.time()
         for key, bad, text in (("hot", temp is not None and temp >= 85, f"CPU at {temp:.0f} C"), ("battery", pct is not None and pct < 30 and not plugged, f"battery at {pct}% and unplugged")):
-            if bad and now - sent.get(key, 0) > 1800: ping(c, "Duet: laptop", text); sent[key] = now; print(time.strftime("%H:%M"), text, flush=True)
+            if bad and now - sent.get(key, 0) > 1800: ping(c, "REM: laptop", text); sent[key] = now; print(time.strftime("%H:%M"), text, flush=True)
         time.sleep(every)
 
 

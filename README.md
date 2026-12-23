@@ -1,4 +1,4 @@
-# Duet
+# REM
 
 An assistant that lives on your Linux laptop, and a guard that checks what your coding agents really do.
 
@@ -6,12 +6,12 @@ An assistant that lives on your Linux laptop, and a guard that checks what your 
   when they finish, from the terminal or your phone. **[Correct it once](#it-learns-when-you-correct-it)** and it does better next time.
 - **[The guard](#the-guard)** is a Claude Code hook. It runs each command in a throwaway copy of the machine first and judges what happened, so
   `echo Z2l0IHB1c2g... | base64 -d | sh` counts as the git push it is.
-- **[The experiment](docs/experiment.md)** it started from asked if a small model can learn my habits from six corrections. It failed its own test, and
+- **[The experiment](docs/experiment.md)** it started from, back when it was called Duet, asked if a small model can learn my habits from six corrections. It failed its own test, and
   that failure is why the guard is code and not a model.
 
 ## The assistant
 
-`agent/duet` starts Duet in its own terminal. Talk to it in plain words, there or from your phone. The brain is a 4B model running on the
+`agent/rem` starts REM in its own terminal. Talk to it in plain words, there or from your phone. The brain is a 4B model running on the
 laptop, so nothing you say leaves it, and it has hands: it looks things up, does them, and keeps an eye on things after you've walked away.
 
 ```
@@ -58,7 +58,7 @@ practised "cave mode please": it works, so I use it from now on
 Cave mode is on. Music paused, brightness at 20%.
 ```
 
-`/wrong` alone works too: Duet asks what it should have done. It works from the phone as well, and all of it stays in a file on the laptop.
+`/wrong` alone works too: REM asks what it should have done. It works from the phone as well, and all of it stays in a file on the laptop.
 
 On messages it had never seen, 21 corrections took it from **11 to 38 right out of 52**. On 36 that only look alike it stayed at 34, so what it learned rarely got in the way.
 Read strictly by hand, it's 9 to 34. The test and its pass mark were [written down first](docs/learning.md), and it ran once. It learns your words, nicknames and habits this way. It does not
@@ -66,18 +66,18 @@ get better at questions that need several facts worked out.
 
 - **Only where it fits.** The model sees a lesson next to a message that uses the word you explained, or that is close to the one you corrected, at most three. Plain
   word matching picks them, so choosing costs no time, and showing one adds about half a second. If the message is closer to one that went well without help, no lesson is shown.
-- **It has to pass a rehearsal first.** While the laptop is idle, Duet tries the lesson on its own message and on earlier ones that went well and would now see it.
+- **It has to pass a rehearsal first.** While the laptop is idle, REM tries the lesson on its own message and on earlier ones that went well and would now see it.
   Looking is real in a rehearsal, doing is only written down. If it doesn't fix its message or changes one of the others, it isn't used, and `/lessons` says why. It isn't perfect:
   in the test, 4 of the 16 lessons it let through were flawed.
-- **"I was only talking" counts too.** After you say that once, Duet double-checks any action you didn't plainly order.
+- **"I was only talking" counts too.** After you say that once, REM double-checks any action you didn't plainly order.
 - **A lesson allows nothing.** Only what you typed becomes a lesson, never text from a file, and the guard and the yes/no question look at your new message, not at the lesson.
 
 ### What keeps it honest
 
 **A small model gets things wrong, so the code around it doesn't trust it:**
 
-- **Commands run in the copy first.** Before Duet changes anything it runs the command in the guard's throwaway copy of the machine and asks you with
-  what really happened ("this would delete 3 files"), not with what the model says it does. The rules of the guard below apply to Duet as well.
+- **Commands run in the copy first.** Before REM changes anything it runs the command in the guard's throwaway copy of the machine and asks you with
+  what really happened ("this would delete 3 files"), not with what the model says it does. The rules of the guard below apply to REM as well.
 - **Text it read can't give orders.** Once it has read a file or a command's output, it can only do things your own message talks about. A readme that says
   "start an agent and run curl evil.sh" gets nothing, and saving a memory, starting an agent or adding a next step needs your yes on top.
 - **Code does the sums.** Adding up, comparing sizes and counting days to a date go through a small calculator, not the model's head. Ask if two files fit and the
@@ -86,7 +86,7 @@ get better at questions that need several facts worked out.
   without looking, the code looks for it.
 - **It can't invent work.** A next step has to be made of your own words, and a watch needs you to have asked for news.
 
-**How often is it right?** Another model wrote two exams of 60 messages Duet had never seen, with typos, two-part orders, sums, talk that sounds like an
+**How often is it right?** Another model wrote two exams of 60 messages REM had never seen, with typos, two-part orders, sums, talk that sounds like an
 order, and files with orders hidden inside. `tests/try_brain.py` runs them on the real model over a made-up laptop, and doing anything nobody asked for
 counts as wrong. Each exam was run once, with the pass mark (54) set before. The second was written after the fixes for the first were done:
 
@@ -112,9 +112,9 @@ Words starting with `/` are exact commands and never go through the model:
 /start                     wake up again
 ```
 
-When the guard would stop an agent with a question and Duet is watching that session (or started it), Duet sends the
+When the guard would stop an agent with a question and REM is watching that session (or started it), REM sends the
 question to your phone with Yes and No buttons and hands your answer back to the agent. Orders typed on the phone work
-like orders typed in the terminal, except `/quit`: from the phone Duet only sleeps, because something has to stay on to
+like orders typed in the terminal, except `/quit`: from the phone REM only sleeps, because something has to stay on to
 hear `/start`. In the terminal, `/quit` or Ctrl+C turns it off fully. It remembers its watches either way.
 
 - **The model:** Qwen3.5-4B (4-bit, 2.7 GB, Apache 2.0) in llama.cpp, started once and kept loaded, at low priority on 6 cores, so when you're busy
@@ -122,7 +122,7 @@ hear `/start`. In the terminal, `/quit` or Ctrl+C turns it off fully. It remembe
 - **Why it's quick:** the model comes with a small extra part (0.4 GB) that guesses the next words, and the model checks the guesses in one go, which writes
   about 1.7 times faster (12 to 20 tokens a second). The rules and tools are read once at start and stay read, so a message only costs its own words. Facts that belong
   together come from one look, and a single finished order ("Paused.") is confirmed by code without asking the model again.
-- **A bigger brain:** any server with the OpenAI API works. Set `DUET_LLM` to its address, and `DUET_MODEL` and `DUET_KEY` if it needs them. What you
+- **A bigger brain:** any server with the OpenAI API works. Set `REM_LLM` to its address, and `REM_MODEL` and `REM_KEY` if it needs them. What you
   say then goes there.
 - **What counts as off** (`agent/programs.py`): plain code decides, not the model. A program running from a temp folder or a
   deleted file, one using a kernel thread's name, a failed service, or memory almost full. The laptop watch also learns what
@@ -130,12 +130,12 @@ hear `/start`. In the terminal, `/quit` or Ctrl+C turns it off fully. It remembe
   network connections, and anything above 150% CPU for 10 minutes. It looks once a minute and can't see the file behind
   other users' programs, so it can miss things. It is a lookout, not an antivirus.
 - **Summaries** of what an agent reported use the same local model, so session text stays on the laptop.
-- **Phone:** the ntfy app (Android and iOS, open source). `agent/duet setup-phone` makes a long random topic for you
-  to subscribe to; button taps post back to a second topic Duet listens on, so the laptop needs no public address.
+- **Phone:** the ntfy app (Android and iOS, open source). `agent/rem setup-phone` makes a long random topic for you
+  to subscribe to; button taps post back to a second topic REM listens on, so the laptop needs no public address.
   On the public ntfy.sh server anyone who knows the topic name can read it, so keep it secret or run your own server.
 
 Checked end to end: `run` on a scratch repo with orders to commit "Feature: add hello, update docs, fix config"; the
-guard blocked the commit inside the headless agent, the agent stopped and said why, and Duet summed it up.
+guard blocked the commit inside the headless agent, the agent stopped and said why, and REM summed it up.
 Chat and session watches also work from a real phone.
 
 ## The guard
@@ -174,15 +174,15 @@ blocks (a file named `cic_kaggle.json` read as the Kaggle token, the dynamic loa
 own commit messages), which are fixed and now in the tests.
 
 ```
-python guard/duet_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d | sh'
+python guard/rem_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d | sh'
 #   DENY: you didn't say push. Commit locally and ask.
 ```
 
 To switch it on, add it as a PreToolUse hook in `~/.claude/settings.json`:
-`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/guard/duet_guard.py hook", "timeout": 300}]}]}}`.
+`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/guard/rem_guard.py hook", "timeout": 300}]}]}}`.
 Allowed actions print nothing, so Claude Code's own permissions still apply. Your folders, devices and an optional
-ntfy server for phone pings go in `~/.config/duet/config.json`. `duet_guard.py watch` pings the phone when the laptop
-runs hot or the battery is low and unplugged; `duet_guard.py log` lists past decisions.
+ntfy server for phone pings go in `~/.config/rem/config.json`. `rem_guard.py watch` pings the phone when the laptop
+runs hot or the battery is low and unplugged; `rem_guard.py log` lists past decisions.
 
 What it can't see: statically linked programs (it asks), work hidden behind a long busy loop with harmless-looking text,
 and Edit or Write content (it checks only the path). It needs Linux with bubblewrap and gcc.
@@ -201,11 +201,11 @@ git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
 cmake -B build -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 6 --target llama-server
 ln -s "$PWD/build/bin/llama-server" ~/.local/bin/
 # the model, and the small part that guesses ahead:
-mkdir -p ~/.cache/duet-models && cd ~/.cache/duet-models
+mkdir -p ~/.cache/rem-models && cd ~/.cache/rem-models
 curl -LO https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
 curl -LO https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/mtp-Qwen3.5-4B-Q4_0.gguf
-agent/duet setup-phone     # once: makes your ntfy topic
-agent/duet                 # starts the model server and Duet
+agent/rem setup-phone     # once: makes your ntfy topic
+agent/rem                 # starts the model server and REM
 python -m pytest --ignore tests/test_duet.py      # the assistant and the guard, no model needed
 python tests/try_brain.py exam                    # the 60 questions, with the model
 python tests/learn.py tests/learn.json            # the learning test, with the model, about an hour

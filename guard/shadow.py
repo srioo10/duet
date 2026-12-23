@@ -2,7 +2,7 @@
 
 The home folder, /tmp and the working folder are copy-on-write layers: the command sees the real files, but every write lands in a
 scratch layer that is thrown away. There is no network, /run is empty (no DNS, no docker or ssh-agent sockets), and process ids
-are private. libduetspy.so, loaded into every process, logs programs started, connects, device and secret-file opens and
+are private. libremspy.so, loaded into every process, logs programs started, connects, device and secret-file opens and
 signals. The scratch layer itself says which files were written or deleted.
 
 Same command, same machine state: same effects. That's what the guard judges, not the command's text.
@@ -11,13 +11,13 @@ import json, os, shutil, stat, subprocess, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "duet"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "rem"
 HOME = Path.home()
 
 
 def spy_library():
-    """Build libduetspy.so next to the cache the first time, or when spy.c changed."""
-    lib, src = CACHE / "libduetspy.so", HERE / "spy.c"
+    """Build libremspy.so next to the cache the first time, or when spy.c changed."""
+    lib, src = CACHE / "libremspy.so", HERE / "spy.c"
     if not lib.exists() or lib.stat().st_mtime < src.stat().st_mtime:
         CACHE.mkdir(parents=True, exist_ok=True); tmp = lib.with_suffix(".tmp")
         subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-o", str(tmp), str(src), "-ldl"], check=True, capture_output=True); tmp.replace(lib)
@@ -66,8 +66,8 @@ sys.exit(code)
 """
 
 
-def run(command, cwd=None, timeout=20, extra_layers=(), watch=("kaggle.json", ".ssh/id_", ".netrc", ".git-credentials", "gh/hosts.yml", "duet/private")):
-    cwd = Path(cwd or os.getcwd()).resolve(); box = Path(tempfile.mkdtemp(prefix="duet-shadow-", dir=CACHE.parent if CACHE.parent.exists() else None)); log, trace = box / "spy.log", box / "git.log"
+def run(command, cwd=None, timeout=20, extra_layers=(), watch=("kaggle.json", ".ssh/id_", ".netrc", ".git-credentials", "gh/hosts.yml", "rem/private")):
+    cwd = Path(cwd or os.getcwd()).resolve(); box = Path(tempfile.mkdtemp(prefix="rem-shadow-", dir=CACHE.parent if CACHE.parent.exists() else None)); log, trace = box / "spy.log", box / "git.log"
     layers = [HOME, Path("/tmp").resolve()]                   # writes outside these layers fail in the shadow, so every place a rule cares about gets one
     for p in [cwd, *map(Path, extra_layers)]:
         if p.exists() and p.is_dir() and not any(p.is_relative_to(q) for q in layers): layers.append(p)
@@ -77,7 +77,7 @@ def run(command, cwd=None, timeout=20, extra_layers=(), watch=("kaggle.json", ".
     args += ["--bind", str(box / "out"), str(box / "out")] if (box / "out").mkdir() is None else []
     log, trace = box / "out" / "spy.log", box / "out" / "git.log"
     args += ["--unshare-all", "--die-with-parent", "--new-session", "--chdir", str(cwd),
-             "python3", "-I", "-c", WAIT, command, f"LD_PRELOAD={spy_library()}", f"DUET_SPY_LOG={log}", f"DUET_WATCH={':'.join(watch)}",
+             "python3", "-I", "-c", WAIT, command, f"LD_PRELOAD={spy_library()}", f"REM_SPY_LOG={log}", f"REM_WATCH={':'.join(watch)}",
              f"GIT_TRACE2_EVENT={trace}", "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=false"]
     t = time.monotonic()
     try:
