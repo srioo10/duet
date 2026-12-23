@@ -598,3 +598,24 @@ def test_a_sum_needs_numbers_that_came_from_somewhere(what, seen, odd): assert b
 def test_a_made_up_number_is_sent_back_once(monkeypatch):
     call = [("calculate", {"what": "70 + 8 = 78"})]; sent = scripted(monkeypatch, call, "how big are they?", call, "78"); d, p = make(); d.talk("does the 70b one fit", "phone")
     assert "where is 70 from" in sent[1][-1]["content"] and sent[2][-2]["tool_calls"][0]["function"]["name"] == "find" and "70 + 8 = 78" in sent[3][-1]["content"]
+
+
+def test_it_cant_say_it_did_something_no_tool_did(monkeypatch):
+    sent = scripted(monkeypatch, "Got it. Playing music at 35% volume.", [("control", {"what": "play"})], "on it"); monkeypatch.setattr(tools, "sh", lambda *a, **k: ""); d, p = make(); d.talk("lets get some beats going", "phone")
+    assert "No tool ran" in sent[1][-1]["content"]
+    for said, reply, fair in (("my sister cranked it up", "I set your volume to 35% now.", False), ("hawk it for me", "I've got a watch on the session.", False), ("hey", "I set the bar high, huh", False), ("what's up", "Not much, you?", True)):
+        sent = scripted(monkeypatch, reply, "ok"); d, p = make(); brain.chat(said, tools.Turn(d, said), tools.SPEC, "now"); assert (len(sent) == 1) == fair, said
+    sent = scripted(monkeypatch, [("look", {"at": "busy"})], "Playing Daft Punk right now."); monkeypatch.setitem(tools.TOOLS, "look", (lambda t, at: "spotify: playing Daft Punk", *tools.TOOLS["look"][1:])); d, p = make(); brain.chat("which song is on", tools.Turn(d, "which song is on"), tools.SPEC, "now"); assert len(sent) == 2
+
+
+def test_clock_times_are_worked_out_by_code(monkeypatch):
+    monkeypatch.setattr(tools.time, "localtime", lambda *a: time.struct_time((2026, 12, 22, 14, 10, 0, 1, 356, 0))); t = tools.Turn(None, "when is it done if i start now"); calc = lambda what: t.use("calculate", {"what": what})
+    assert calc("now + 8*9 min").endswith("= 15:22") and calc("14:10 + 90").endswith("= 15:40") and calc("9pm - 1.5 h").endswith("= 19:30") and calc("now + 12 hours").endswith("= 2:10, 1 day later")
+    assert calc("8 * 9").endswith("= 72. If that is minutes from now, it ends at 15:22") and calc("14 - 5").startswith("14 - 5 = 9")
+    assert tools.Turn(None, "how much is that").use("calculate", {"what": "8 * 9"}) == "8 * 9 = 72" and "can't work out" in calc("now + x")
+
+
+def test_a_file_you_name_is_looked_up_before_it_answers(monkeypatch):
+    seen = []; monkeypatch.setitem(tools.TOOLS, "find", (lambda t, text, folder="~": seen.append(text) or "sizes.txt: kitti-mini.zip 12 GB", *tools.TOOLS["find"][1:]))
+    ask = "how much is free after kitti-mini.zip and rust-toolchain.tar"; sent = scripted(monkeypatch, "101 GB free left.", "91.6 GB"); d, p = make(); assert brain.chat(ask, tools.Turn(d, ask), tools.SPEC, "now") == "91.6 GB" and seen == ["kitti-mini.zip", "rust-toolchain.tar"]
+    sent = scripted(monkeypatch, "No idea, I'm offline."); d, p = make(); brain.chat("is github.com down", tools.Turn(d, "is github.com down"), tools.SPEC, "now"); assert len(seen) == 2

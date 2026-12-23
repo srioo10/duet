@@ -142,26 +142,41 @@ def fits_here(t, gb, unit):
     free = float(m[1]) * {"M": 1 / 1024, "G": 1, "T": 1024}[m[2]]; return f"{'.' if unit else '. If that is GB:'} {free:g} GB is free on this laptop, so {gb:g} GB {'fits' if gb < free else 'does not fit'}, {'with' if gb < free else 'short by'} {abs(free - gb):.4g} GB{' left' if gb < free else ''}"
 
 
+ENDS = r"(?i)\b(?:when|what time|finish(?:ed|es)?|done|wrap(?:s|ped)? up|end(?:s|ed)?|over|until)\b"
+def at_clock(minutes): days, m = divmod(round(minutes), 1440); return f"{m // 60}:{m % 60:02d}" + (f", {days} day{'s' if days > 1 else ''} later" if days > 0 else ", the day before" if days < 0 else "")
+
+
+def value(n):
+    """A sum in plain code: numbers and + - * / only."""
+    if isinstance(n, ast.Constant) and type(n.value) in (int, float): return n.value
+    if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub): return -value(n.operand)
+    if isinstance(n, ast.BinOp) and type(n.op) in MATHS: return MATHS[type(n.op)](value(n.left), value(n.right))
+    raise ValueError
+
+
 def calculate(t, what):
     """Sums, comparisons and days between dates in plain code. '14 Mar - today' -> '82 days'."""
     what = re.sub(r"(?<![<>=!])=\s*[\d.]+\s*[a-z%]*\s*$", "", what, flags=re.I).strip()          # "4 + 5 = 9"
-    now = time.localtime(); today = date(*now[:3]); days = []; sizes = {"mb": 1 / 1024, "gb": 1, "tb": 1024}; e = what.lower().replace(",", "").replace("×", "*")
+    now = time.localtime(); today = date(*now[:3])
+    if m := re.fullmatch(r"(now|\d{1,2}(?::\d{2})?\s*(?:[ap]m)?)\s*([+-])\s*(.+?)\s*(min(?:ute)?s?|h(?:(?:ou)?rs?)?)?\s*", what.strip(), re.I):          # a clock time: now + 8*9 min
+        clock = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)?", m[1], re.I)
+        if not clock or clock[2] or clock[3]:
+            start = now.tm_hour * 60 + now.tm_min if not clock else (int(clock[1]) % 12 + 12 * (clock[3].lower() == "pm") if clock[3] else int(clock[1])) * 60 + int(clock[2] or 0)
+            try: v = value(ast.parse(m[3].strip(), mode="eval").body)
+            except (SyntaxError, ValueError, KeyError, ZeroDivisionError): raise ValueError(f"I can't work out {what!r}. Write it like now + 6 * 9 min") from None
+            v *= (60 if (m[4] or "").lower().startswith("h") else 1); return f"{what} = {at_clock(start + (v if m[2] == '+' else -v))}"
+    days = []; sizes = {"mb": 1 / 1024, "gb": 1, "tb": 1024}; e = what.lower().replace(",", "").replace("×", "*")
     def day(d, m, y):
         when = date(int(y) if y else today.year, MONTH[m[:3]], int(d)); when = when if y or when >= today else when.replace(year=today.year + 1); days.append(when); return f" {when.toordinal()} "
     e = re.sub(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+{M}(?:\s+(\d{{4}}))?\b", lambda m: day(*m.groups()), e); e = re.sub(rf"\b{M}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:\s+(\d{{4}}))?", lambda m: day(m[2], m[1], m[3]), e)
     e = re.sub(r"\btoday\b", lambda m: days.append(today) or f" {today.toordinal()} ", e)
     unit = {u for _, u in re.findall(r"(\d)\s*([mgt]b)\b", e)}; one = next(iter(unit), "") if len(unit) == 1 else "gb" if unit else ""
     e = re.sub(r"([\d.]+)\s*([mgt]b)\b", lambda m: m[1] if len(unit) == 1 else f"({m[1]}*{sizes[m[2]]})", e); e = re.sub(r"(?<=\d)\s*(%|days?)", "", e)
-    def value(n):
-        if isinstance(n, ast.Constant) and type(n.value) in (int, float): return n.value
-        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub): return -value(n.operand)
-        if isinstance(n, ast.BinOp) and type(n.op) in MATHS: return MATHS[type(n.op)](value(n.left), value(n.right))
-        raise ValueError
     show = lambda x: f"{x:.2f}".rstrip("0").rstrip(".") + (" days" if days else f" {one.upper()}" if one else "")
     if len(days) == 2 and today in days and re.search(r"(?i)\bbetween\b", t.said) and not re.search(r"(?i)\b(?:today|now)\b", t.said): raise ValueError("they asked for the days between two dates, so take one of those from the other, not from today")
     try:
         n = ast.parse(e.strip(), mode="eval").body
-        if not isinstance(n, ast.Compare): v = value(n); return f"{what} = {show(v)}" + (", counted from today" if today in days and len(days) > 1 else "" if days else fits_here(t, v * sizes.get(one, 1), one))
+        if not isinstance(n, ast.Compare): v = value(n); return f"{what} = {show(v)}" + (", counted from today" if today in days and len(days) > 1 else "" if days else fits_here(t, v * sizes.get(one, 1), one) or (f". If that is minutes from now, it ends at {at_clock(now.tm_hour * 60 + now.tm_min + v)}" if not one and v > 0 and re.search(ENDS, t.said) and re.search(r"(?i)\b(?:now|start\w*|rn|kick\w*)\b", t.said) else ""))
         a, b = value(n.left), value(n.comparators[0]); return f"{'yes' if MATHS[type(n.ops[0])](a, b) else 'no'}: {what} is {'true' if MATHS[type(n.ops[0])](a, b) else 'false'}, the difference is {show(abs(a - b))}"
     except (SyntaxError, ValueError, KeyError, ZeroDivisionError, OverflowError): raise ValueError(f"I can't work out {what!r}. Write it like 4 + 12.5, 90 < 105 or 14 Mar - today") from None
 
@@ -265,7 +280,7 @@ TOOLS = {
     "look": (look, "See how this laptop is right now. Use it before stating any fact about the laptop.", {"at": S("programs = every app and program that is open, so whether X is running; busy = cpu, memory, heat, fan, battery and charging, and what uses the most; sessions = Claude Code sessions and what they last said, like whether tests passed; problems = anything odd, broken or failed, like a service that is down; work = git: commits made today, and whether a project is clean or has files not committed; disk = free space; network = this laptop's IP address and what other machines can reach; watches = what REM is watching", enum=["programs", "busy", "sessions", "problems", "work", "disk", "network", "watches"])}, ["at"]),
     "find": (find, "Search the user's files, by name and by the text in them, and show the best one. Their todo list, exam dates, plans and notes are in files, so this answers questions about those.", {"text": S("one or two words that would be in the file or its name"), "folder": S("only if they named one, like ~/Documents")}, ["text"]),
     "read": (read, "Read a text file, or list what is in a folder.", {"path": S("the path")}, ["path"]),
-    "calculate": (calculate, "Do a sum, compare numbers, or count days. Use it for any answer that needs one, after you have the numbers.", {"what": S("a sum: 4.5 + 12 + 3. does it fit or is it more: 12 + 30 < 80. days until a date: 3 Mar - today. days between two dates: 9 Mar - 3 Mar")}, ["what"]),
+    "calculate": (calculate, "Do a sum, compare numbers, or count days. Use it for any answer that needs one, after you have the numbers.", {"what": S("a sum: 4.5 + 12 + 3. does it fit or is it more: 12 + 30 < 80. days until a date: 3 Mar - today. days between two dates: 9 Mar - 3 Mar. a clock time: now + 6 * 9 min")}, ["what"]),
     "run_command": (run_command, "Run a shell command when no other tool fits, like making, moving or deleting files. Not for fixing or writing code: start_agent does that. Commands that change something are shown to the user first.", {"command": S("bash")}, ["command"]),
     "control": (control, "Open an app, or control music, sound and screen brightness.", {"what": S("next = skip this song, previous = go back a song", enum=["open_app", "play", "pause", "next", "previous", "mute", "unmute", "volume", "brightness"]), "value": S("open_app: the app's name. volume and brightness: 40 to set it to 40, or up, down, up 5. Nothing for the others")}, ["what"]),
     "remind": (remind, "Remind the user at a time, once or every day.", {"text": S("what to tell them"), "at": S("like: in 20 min, at 18:30, tomorrow 9am, friday 5pm, every day at 9")}, ["text", "at"]),

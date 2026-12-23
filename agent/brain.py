@@ -72,6 +72,9 @@ GAVE_UP = r"(?i)\b(?:don't|do not) have (?:access|(?:any )?info|information|enou
 CLAIMS = r"(?i)\bI(?:'ve| have|'ll| will|'m) (?:now )?(?:set|skip|paus|play|open|mut|turn|remind|start|add|stop|watch|clos|lower|rais)\w*\b|^\W*(?:done|paused|muted|playing|opened)\b"
 ONLINE = r"(?i)\b(?:weather|forecast|news|prices?|stocks?|scores?|online|internet|google|youtube|twitter|reddit|github|inbox|repl(?:y|ied))\b"
 FAR = r"(?i)\b(?:github|gitlab|inbox|repl(?:y|ied)|(?:any|new|unread) (?:e-?)?(?:mails?|messages?|dms?))\b"          # it would look in the files and make up an answer from them
+DID = r"(?i)\bI(?:'ve| have)? (?:just )?(?:set|paused|muted|unmuted|opened|closed|started|stopped|turned|skipped)\b|\bI(?:'ve| have) got (?:a watch|an eye|my eye)\b"          # it says it did something, so a tool must have
+NOW = r"(?i)^\W*(?:(?:got it|ok(?:ay)?|sure|done)\W+)?(?:now )?(?:playing|watching)\b|\b(?:I'm|I am|am) (?:now )?(?:playing|watching|keeping an eye)\b"          # the same, unless it looked and that's how things are
+FILE = r"(?<![\w/.~-])[\w-]{3,}\.(?!com\b|org\b|net\b|io\b|service\b)[a-z][a-z0-9]{1,5}\b"          # a file named in a message
 SAID_SO = {"remember": r"(?i)\bI(?:'ll| will)(?: always)? (?:remember|keep .{1,40} in mind)\b|\bnoted\b", "remind": r"(?i)\bI(?:'ll| will) remind you\b", "watch": r"(?i)\bI(?:'ll| will) (?:let you know|tell you|ping you|notify you)\b", "stop_watch": r"(?i)\bstopped (?:watching|tracking)\b", "start_agent": r"(?i)\bI(?:'ll|'ve| will| have) (?:get|got|put|send|sent|start|started) (?:an?|the) (?:\w+ )?(?:agent|coder)\b"}
 PROMISES = {"remember": r"\bremember (?:that|this|i|my|me)\b", "watch": r"^watch\b|\b(?:tell me|let me know|ping me|text me) (?:when|if|once)\b.*\b(?:chang|clos|finish|done|end|stop|fail|crash|open|happen|new)|^(?:when|once|after|as soon as)\b[^?]*\b(?:finish|done|close|end|stop)", "remind": r"\bremind me\b|\bwake me\b", "stop_watch": r"^(?:stop|quit) watching\b", "calculate": r"\b(?:total|combined|altogether|in all|sum of|add(?:ed)? up)\b"}
 MORE = r"(?i)\b(?:and|then|also|but|plus|btw)\b|[,;?\n]|[.:] "        # what's left of the message may hold a second request
@@ -110,7 +113,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
     `taught`: lessons that fit this message. They come after everything the server has already read, and the chat history doesn't keep them.
     `parts`: how many things those lessons say to do."""
     talk = [*opening(facts), *history, {"role": "user", "content": taught + sent(message, now)}]
-    before, used, last, told, results, checked = None, set(), False, False, [], False; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
+    before, used, last, told, results, checked = None, set(), False, False, [], False; done, looked = [], False; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
     for step in range(steps + 1):
         got = stream(talk, spec, show, answer=last or step == steps)
         if got is None: return "my brain didn't answer (is the model server up?), try again"
@@ -125,6 +128,10 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
             name, args = ("find", {"text": " ".join(w for w in split(message) if w not in PLAIN)}) if checked else turn.guess(); used.add(name); calls = [{"id": "look0", "name": name, "args": json.dumps(args)}]; asked = [(name, calls[0]["args"])]; text = ""
         if not calls and not told and results and all(r.startswith("not done") for r in results) and re.search(CLAIMS, text):
             told = True; talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(Nothing was done, so don't say it was or will be. Answer me again.)"}]; continue
+        if not calls and not told and step < steps and not last and "run_command" not in used and re.search(DID if used else f"{DID}|{NOW[4:]}", text) and not any(isinstance(r, Done) for r in done):
+            told = True; talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(No tool ran, so that hasn't happened. If they asked for it, call the tool now. If they only talked about it, answer them without saying you did anything.)"}]; continue
+        if not calls and not looked and step < steps and not last and not turn.outside and not used & {"find", "read", "run_command"} and (names := [n for n in dict.fromkeys(re.findall(FILE, message, re.I))][:3]):          # they named a file: what's known about it is worth a look before an answer
+            looked = True; used.add("find"); calls = [{"id": f"file{i}", "name": "find", "args": json.dumps({"text": n})} for i, n in enumerate(names)]; asked = [(c["name"], c["args"]) for c in calls]; text = ""
         if "<tool_call>" in text: text = text.split("<tool_call>")[0].strip() or NO_LUCK          # it wrote a call as words, so nothing ran
         if not calls: return text.strip() or "done"
         if last or step == steps: break
@@ -138,6 +145,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
             for v in args.values(): rest = rest.replace(str(v), "").strip(" ,.")
             odd = made_up(str(args.get("what", "")).split("=")[0], " ".join([*facts, *(str(m["content"]) for m in talk[1:])])) if c["name"] == "calculate" and not checked else ""; checked = checked or bool(odd)
             results.append(f"didn't work: where is {odd} from? Nobody said it and you haven't read it. Find the real number first (find, read or look), then work it out" if odd else turn.use(c["name"], args)); talk.append({"role": "tool", "tool_call_id": c["id"], "content": results[-1][:5000]})
+        done += results
         if step == 0 and not owed - used and len(calls) >= parts and not re.search(MORE, rest) and all(isinstance(r, Done) for r in results): return "\n".join(results)       # one request, done, and the tool already says it in words
         while len(json.dumps(talk)) > 26000 and (long := next((m for m in talk[:-1] if m["role"] == "tool" and len(m["content"]) > 300), None)): long["content"] = long["content"][:300] + " (cut)"      # the model holds about 8000 tokens
     return text.strip() or "that took too many steps, so I stopped"
