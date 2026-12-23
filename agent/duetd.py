@@ -12,6 +12,8 @@ Words starting with / are exact commands:
     /run DIR: TASK            start a Claude Code agent in DIR on TASK, guarded; doubts come to my phone
     /remind TIME: TEXT        in 20 min, at 18:30, tomorrow 9am, every day at 9
     /memory | /forget N       what you told me to remember
+    /wrong TEXT               the last answer was wrong, and what it should have done; it practises that while the laptop is idle
+    /lessons | /unlearn N     what it learned from you, and drop one
     /list | /stop N | /quiet | /loud | /new (forget this chat) | /help
     /quit                     from the phone: sleep (model unloaded, watches paused) until /start; in the terminal: exit
 Anything else is plain talk: a local model works it out with the tools in tools.py. It can look around, find and read files, run
@@ -25,7 +27,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "guard"))
-import brain, phone, programs, tools
+import brain, lessons, phone, programs, tools
 
 HOME = Path.home()
 STATE = HOME / ".local/share/duet"
@@ -39,7 +41,7 @@ DIM, BLUE, OFF = ("\033[2m", "\033[1;34m", "\033[0m") if sys.stdout.isatty() els
 
 def store(name, data):
     """Writes a state file whole or not at all, so a restart halfway never finds an empty one. `data` is called once it's this writer's turn."""
-    with SAVING: at = STATE; at.mkdir(parents=True, exist_ok=True); new = at / (name + ".new"); new.write_text(json.dumps(data(), indent=1)); os.replace(new, at / name)
+    with SAVING: at = STATE; at.mkdir(parents=True, exist_ok=True); new = at / (name + ".new"); new.touch(0o600); new.write_text(json.dumps(data(), indent=1)); os.replace(new, at / name)
 
 
 def above(text, end="\n"):
@@ -95,6 +97,8 @@ class Duet:
         self.history = []                              # the chat so far, for brain.chat()
         self.thinking = threading.Lock()               # one message at a time, in the order they came
         self.server, self.asleep, self.power = None, False, threading.Lock()
+        self.last, self.asked_why = None, None         # the last message you typed and what came of it; the one it asked "what was wrong?" about
+        self.heard, self.waiting, self.studying = time.time(), 0, threading.Lock()
 
     # ---- talking to you --------------------------------------------------------------------------------------------
     def tell(self, text, urgent=False):
@@ -121,7 +125,9 @@ class Duet:
     def order(self, line, source="terminal"):
         line = line.strip()
         if not line or self.answered(line): return
+        self.heard = time.time(); about, self.asked_why = self.asked_why, None
         if not line.startswith("/"):
+            if about: return self.reply(source, "OK, never mind." if re.fullmatch(r"(?i)(?:no|nvm|never ?mind|nothing|cancel|forget it)[.! ]*", line) else self.learn(about, line))
             if self.asleep: return self.reply(source, ASLEEP)
             threading.Thread(target=self.talk, args=(line, source), daemon=True).start(); return
         intent = brain.parse(line[1:])
@@ -150,6 +156,12 @@ class Duet:
             facts = self.facts(); i = int(intent["id"]); gone = facts.pop(i - 1) if 0 < i <= len(facts) else None
             if gone: self.keep(facts)
             self.reply(source, f"forgot: {gone}" if gone else "no such memory, /memory lists them")
+        elif k == "wrong":
+            if not self.last: self.reply(source, "Nothing to correct yet. Say it right after an answer I got wrong.")
+            elif intent.get("text"): self.reply(source, self.learn(self.last, intent["text"]))
+            else: self.asked_why = self.last; self.reply(source, f'What should I have done with "{self.last["said"][:80]}"?')
+        elif k == "lessons": self.reply(source, self.lessons_text())
+        elif k == "unlearn": self.reply(source, self.unlearn(int(intent["id"])))
         elif k == "new": self.history = []; self.reply(source, "fresh start")
         elif k == "help": self.reply(source, __doc__.split("\n\n")[1])
         elif k == "quit": raise SystemExit
@@ -157,14 +169,17 @@ class Duet:
 
     def talk(self, line, source, outside=False):
         """Plain words. The answer shows up in the terminal while it's being written, and goes to the phone whole."""
+        self.waiting += 1
         with self.thinking:
-            fresh = [True]
+            self.waiting -= 1; fresh = [True]
             def show(text, tool):
                 if tool: say(f"{DIM}  · {text}{OFF}"); fresh[0] = True
                 elif not sys.stdin.isatty(): pass                       # no terminal to write in; reply() prints it
                 else:
                     with TYPING: print(("\r\033[K" + f"{BLUE}duet{OFF} " if fresh[0] else "") + text, end="", flush=True); fresh[0] = False
-            turn = tools.Turn(self, line, outside); text = brain.chat(line, turn, tools.SPEC, now := self.now(), self.history, self.facts(), show)
+            turn = tools.Turn(self, line, outside); used, taught = ([], "") if outside else lessons.prepare(turn, [l for l in self.lessons() if l["state"] == "kept"], self.good()); text = brain.chat(line, turn, tools.SPEC, now := self.now(), self.history, self.facts(), show, taught=taught, parts=lessons.parts(used))
+            if self.last: self.went_well(self.last)              # you went on without a /wrong
+            self.last = None if outside else {"said": line, "did": lessons.acts(turn.steps), "reply": text[:600], "used": [l["at"] for l in used]}          # a next step carries a watch's news, which isn't your words
             self.history += [{"role": "user", "content": brain.sent(line, now)}, {"role": "assistant", "content": text[:1500]}]
             if len(self.history) > 20: self.history = self.history[-10:]          # cut rarely: the model has read this far already, and a cut makes it read the chat again
             if fresh[0]: return self.reply(source, text)
@@ -191,6 +206,59 @@ class Duet:
     def facts(self):
         try: return json.loads((STATE / "memory.json").read_text())
         except (OSError, ValueError): return []
+
+    # ---- learning from /wrong ----------------------------------------------------------------------------------------
+    def book(self, name):
+        try: return json.loads((STATE / name).read_text())
+        except (OSError, ValueError): return []
+
+    def lessons(self): return self.book("lessons.json")
+    def good(self): return self.book("good.json")
+
+    def went_well(self, ex):
+        if tools.secret(ex["said"]): return
+        with self.studying: store("good.json", lambda: [g for g in self.good() if g["said"] != ex["said"]][-59:] + [{k: ex[k] for k in ("said", "did")}])
+
+    def learn(self, ex, words):
+        """Keeps your correction. It isn't used until it has passed the rehearsal."""
+        if tools.secret(words) or tools.secret(ex["said"]): return "that has something that looks like a secret in it, so I'm not keeping it"
+        new = {"at": time.time(), "said": ex["said"][:500], "wrong": words[:500], "did": ex["did"], "reply": ex["reply"], "state": "new", "why": "", "steps": [], "not_for": []}
+        with self.studying:
+            old = [l for l in self.lessons() if l["said"] != ex["said"]]
+            for l in old:
+                if l["at"] in ex["used"]: l["not_for"] = l["not_for"][-9:] + [ex["said"]]          # that lesson was used here and shouldn't have been
+            store("lessons.json", lambda: old[-199:] + [new])
+        if self.history and self.history[-1]["content"] == ex["reply"][:1500]: del self.history[-2:]          # or it copies its own mistake
+        if self.last is ex: self.last = None
+        return "Got it. I'll practise that while the laptop is idle and use it once it works. /lessons shows how it went."
+
+    def unlearn(self, n):
+        with self.studying:
+            all_ = self.lessons(); gone = all_.pop(n - 1) if 0 < n <= len(all_) else None
+            if gone: store("lessons.json", lambda: all_)
+        return f'dropped: "{gone["said"]}"' if gone else "no such lesson, /lessons lists them"
+
+    def lessons_text(self):
+        how = {"kept": lambda l: "in use", "new": lambda l: "waiting for a quiet moment to practise", "parked": lambda l: f"not used: {l['why']}"}
+        return "\n".join(f'{i}. "{l["said"][:80]}": {l["wrong"][:160]}\n   {how[l["state"]](l)}' for i, l in enumerate(self.lessons(), 1)) or "nothing yet. When I get something wrong, say /wrong and what I should have done"
+
+    def study(self):
+        """Rehearse one new lesson. A message from you ends it at the model's next step, and the lesson is tried again later."""
+        all_ = self.lessons(); new = next((l for l in all_ if l["state"] == "new"), None)
+        if not new: return False
+        with self.thinking:
+            try: state, why, steps, off = lessons.rehearse(new, [l for l in all_ if l["state"] == "kept"], self.good(), lambda: Dry(self), self.now(), self.facts(), lambda: self.waiting or self.asleep)
+            except lessons.Hurry: return False
+            finally: self.waiting or self.asleep or brain.warm(tools.SPEC, self.facts(), self.history)          # so your next message doesn't pay for this
+        with self.studying: store("lessons.json", lambda: [{**l, "state": state, "why": why, "steps": steps, "off": off} if l["at"] == new["at"] else l for l in self.lessons()])
+        say(f'practised "{new["said"][:60]}": {"it works, so I use it from now on" if state == "kept" else "not used, " + why}'); return True
+
+    def practise(self):
+        while True:
+            time.sleep(5)
+            if not self.asleep and time.time() - self.heard > 60 and os.getloadavg()[0] < programs.CORES / 2 and brain.up():
+                try: self.study()
+                except Exception as e: say("!", f"couldn't practise: {e}")
 
     def keep(self, facts): store("memory.json", lambda: facts)
     def remember(self, fact): self.keep([f for f in self.facts() if f != fact][-29:] + [fact])      # the newest 30, all of them are read with every message
@@ -292,6 +360,19 @@ class Duet:
                 ans = self.ask(f"{req.get('where', '')}: {req['why']}\n  {req['what'][:300]}", timeout=req.get("timeout", 300))
                 out = {"answer": ans}
             conn.sendall((json.dumps(out) + "\n").encode())
+
+
+class Dry(Duet):
+    """Duet for a rehearsal: it sees the same laptop and watches, and every change stays in here."""
+    def __init__(self, real): super().__init__(phone.Terminal()); self.watches = dict(real.watches)
+    def ask(self, question, timeout=300): return "yes"
+    def tell(self, text, urgent=False): pass
+    def keep(self, facts): pass
+    def save(self): pass
+    def add(self, w):
+        if any(str(x) == str(w) for x in self.watches.values()): return None
+        i = next(k for k in range(1, len(self.watches) + 2) if k not in self.watches); self.watches[i] = w; return i
+    def unwatch(self, i): w = self.watches.pop(int(i), None) if str(i).strip().isdigit() else None; return f"stopped [{i}] {w}" if w else "no such watch"
 
 
 ASLEEP = "I'm asleep. Send /start to wake me."
@@ -532,6 +613,7 @@ def main():
         duet.warm(); up = duet.restore()
         threading.Thread(target=duet.serve, daemon=True).start()
         threading.Thread(target=duet.listen, daemon=True).start()
+        threading.Thread(target=duet.practise, daemon=True).start()
         say(f"Duet is up. Phone: {duet.phone}. Type /help."); duet.phone.send(up)
         for line in lines():
             try: duet.order(line)

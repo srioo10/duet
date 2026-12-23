@@ -25,6 +25,9 @@ ORDERS = [
     (r"remind(?:\s+me)?\s+(?P<at>.+?)\s*:\s*(?P<text>.+)", "remind"),
     (r"memory", "memory"),
     (r"forget\s+(?P<id>\d+)", "forget"),
+    (r"wrong(?:\s+(?P<text>[\s\S]+))?", "wrong"),
+    (r"lessons", "lessons"),
+    (r"unlearn\s+(?P<id>\d+)", "unlearn"),
     (r"new", "new"),
     (r"(quiet|loud|help|quit|exit|start)", None),
 ]
@@ -64,12 +67,12 @@ You have no internet, so no news, weather, prices, email, messages or GitHub: sa
 
 
 # A small model likes to say "noted" and do nothing. If they asked for one of these and its tool wasn't used, it gets told so once.
-# The same when it says it can't know something and never looked.
-GAVE_UP = r"(?i)\b(?:don't|do not) have (?:access|any info|information)|\bcan't (?:see|find|access|check|look up)\b|\bwithout internet\b|\byou might want to check\b"
+# When it says it can't know something and never looked, the looking is done for it.
+GAVE_UP = r"(?i)\b(?:don't|do not) have (?:access|(?:any )?info|information|enough)\b|\b(?:don't|do not) know (?:what|which|when|where|who|how|your)\b|\b(?:can't|cannot) (?:see|find|access|check|look up|tell)\b|\bwithout internet\b|\byou might want to check\b"
 ONLINE = r"(?i)\b(?:weather|forecast|news|prices?|stocks?|scores?|online|internet|google|youtube|twitter|reddit|github|inbox|repl(?:y|ied))\b"
 FAR = r"(?i)\b(?:github|gitlab|inbox|repl(?:y|ied)|(?:any|new|unread) (?:e-?)?(?:mails?|messages?|dms?))\b"          # it would look in the files and make up an answer from them
-SAID_SO = {"remember": r"(?i)\bI(?:'ll| will)(?: always)? (?:remember|keep .{1,40} in mind)\b|\bnoted\b", "remind": r"(?i)\bI(?:'ll| will) remind you\b", "watch": r"(?i)\bI(?:'ll| will) (?:let you know|tell you|ping you|notify you)\b", "stop_watch": r"(?i)\bstopped (?:watching|tracking)\b"}
-PROMISES = {"remember": r"\bremember (?:that|this|i|my|me)\b", "watch": r"^watch\b|\b(?:tell me|let me know|ping me|text me) (?:when|if|once)\b.*\b(?:chang|clos|finish|done|end|stop|fail|crash|open|happen|new)|^(?:when|once|after|as soon as)\b[^?]*\b(?:finish|done|close|end|stop)", "remind": r"\bremind me\b|\bwake me\b", "stop_watch": r"^(?:stop|quit) watching\b"}
+SAID_SO = {"remember": r"(?i)\bI(?:'ll| will)(?: always)? (?:remember|keep .{1,40} in mind)\b|\bnoted\b", "remind": r"(?i)\bI(?:'ll| will) remind you\b", "watch": r"(?i)\bI(?:'ll| will) (?:let you know|tell you|ping you|notify you)\b", "stop_watch": r"(?i)\bstopped (?:watching|tracking)\b", "start_agent": r"(?i)\bI(?:'ll|'ve| will| have) (?:get|got|put|send|sent|start|started) (?:an?|the) (?:\w+ )?(?:agent|coder)\b"}
+PROMISES = {"remember": r"\bremember (?:that|this|i|my|me)\b", "watch": r"^watch\b|\b(?:tell me|let me know|ping me|text me) (?:when|if|once)\b.*\b(?:chang|clos|finish|done|end|stop|fail|crash|open|happen|new)|^(?:when|once|after|as soon as)\b[^?]*\b(?:finish|done|close|end|stop)", "remind": r"\bremind me\b|\bwake me\b", "stop_watch": r"^(?:stop|quit) watching\b", "calculate": r"\b(?:total|combined|altogether|in all|sum of|add(?:ed)? up)\b"}
 MORE = r"(?i)\b(?:and|then|also|but|plus|btw)\b|[,;?\n]|[.:] "        # what's left of the message may hold a second request
 
 
@@ -81,25 +84,38 @@ def opening(facts):
     return [{"role": "system", "content": RULES}] + ([{"role": "user", "content": "Things I told you to remember:\n" + "\n".join(f"- {f}" for f in facts)}, {"role": "assistant", "content": "Got them."}] if facts else [])
 
 
-def warm(spec, facts=()): stream([*opening(facts), {"role": "user", "content": "hi"}], spec, most=1)          # reads the rules and tools before your first message does
+def warm(spec, facts=(), history=()): stream([*opening(facts), *history, {"role": "user", "content": "hi"}], spec, most=1)          # reads the rules and tools before your first message does
+
+
+# Words that say nothing about what a message is about.
+PLAIN = set("""a an the this that these those it its is are am was were be been do does did done have has had i im ive id ill me my mine you your u ur we us they them he she and or but if then than so not no yes dont
+to of in on at for from with by up down out off over as about into just only also too very really please pls plz can could would will should shall may might must when what whats which who where why how there here now rn
+get got go going make made want wanted need like say said saying mean means meant tell ask call called thing things stuff some any all every each time today tonight again still even more less one two hey yo ok lol btw uh um""".split())
+def stem(w): return re.sub(r"(?<=\w{3})(?:ing|ed|(?<=[sxzh])es|s)$", "", w)
+def split(text): return re.findall(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*", text.lower().replace("'", "").replace("\u2019", ""))
 
 
 NO_LUCK = "I tried, but I couldn't find that out."
 
 
-def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6):
-    """Plain words in, reply out. The model may use tools as often as it needs in between. `show` gets the text as it's written, and a line per tool."""
-    talk = [*opening(facts), *history, {"role": "user", "content": sent(message, now)}]
-    before, used, last = None, set(), False; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
+def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, taught="", parts=1):
+    """Plain words in, reply out. The model may use tools as often as it needs in between. `show` gets the text as it's written, and a line per tool.
+    `taught`: lessons that fit this message. They come after everything the server has already read, and the chat history doesn't keep them.
+    `parts`: how many things those lessons say to do."""
+    talk = [*opening(facts), *history, {"role": "user", "content": taught + sent(message, now)}]
+    before, used, last, told = None, set(), False, False; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
     for step in range(steps + 1):
         got = stream(talk, spec, show, answer=last or step == steps)
         if got is None: return "my brain didn't answer (is the model server up?), try again"
         text, calls = got; asked = [(c["name"], c["args"]) for c in calls]
-        if step == 0 and not calls: owed |= {t for t, words in SAID_SO.items() if re.search(words, text)}
-        if not calls and owed - used and step < steps and not last:
-            talk += [{"role": "assistant", "content": text}, {"role": "user", "content": f"(You haven't called {' or '.join(sorted(owed - used))}, so that hasn't happened. Call it now, then answer me.)"}]; owed = set(); continue
+        if not calls and not told: owed |= {t for t, words in SAID_SO.items() if re.search(words, text)}
+        due = owed - used - ({"calculate"} if step == 0 else set())          # a sum needs its numbers first
+        if not calls and due and step < steps and not last:
+            talk += [{"role": "assistant", "content": text}, {"role": "user", "content": f"(You haven't called {' or '.join(sorted(due))}, so that hasn't happened. Call it now, then answer me.)"}]; owed, told = set(), True; continue
+        if not calls and step == 0 and taught and parts and re.search(r"(?i)\?\s*$|\b(?:can't|cannot|isn't|don't|I'll|I will)\b", text):
+            talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(What they told you before may already answer that. If they mean the same now, do it. If not, just answer.)"}]; taught = ""; continue
         if not calls and step == 0 and re.search(GAVE_UP, text) and not re.search(ONLINE, message):
-            talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(You haven't looked. If it could be in my files or on this laptop, use find or look now. If it needs the internet, just say so.)"}]; continue
+            name, args = turn.guess(); calls = [{"id": "look0", "name": name, "args": json.dumps(args)}]; asked = [(name, calls[0]["args"])]; text = ""
         if "<tool_call>" in text: text = text.split("<tool_call>")[0].strip() or NO_LUCK          # it wrote a call as words, so nothing ran
         if not calls: return text.strip() or "done"
         if last or step == steps: break
@@ -112,7 +128,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6):
             if show: show(f"{c['name'].replace('_', ' ')} {' '.join(str(v) for v in args.values())}"[:100], True)
             for v in args.values(): rest = rest.replace(str(v), "").strip(" ,.")
             results.append(turn.use(c["name"], args)); talk.append({"role": "tool", "tool_call_id": c["id"], "content": results[-1][:5000]})
-        if step == 0 and not owed - used and not re.search(MORE, rest) and all(isinstance(r, Done) for r in results): return "\n".join(results)       # one request, done, and the tool already says it in words
+        if step == 0 and not owed - used and len(calls) >= parts and not re.search(MORE, rest) and all(isinstance(r, Done) for r in results): return "\n".join(results)       # one request, done, and the tool already says it in words
         while len(json.dumps(talk)) > 26000 and (long := next((m for m in talk[:-1] if m["role"] == "tool" and len(m["content"]) > 300), None)): long["content"] = long["content"][:300] + " (cut)"      # the model holds about 8000 tokens
     return text.strip() or "that took too many steps, so I stopped"
 
