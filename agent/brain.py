@@ -69,6 +69,7 @@ You have no internet, so no news, weather, prices, email, messages or GitHub: sa
 # A small model likes to say "noted" and do nothing. If they asked for one of these and its tool wasn't used, it gets told so once.
 # When it says it can't know something and never looked, the looking is done for it.
 GAVE_UP = r"(?i)\b(?:don't|do not) have (?:access|(?:any )?info|information|enough)\b|\b(?:don't|do not) know (?:what|which|when|where|who|how|your)\b|\b(?:can't|cannot) (?:see|find|access|check|look up|tell)\b|\bwithout internet\b|\byou might want to check\b"
+CLAIMS = r"(?i)\bI(?:'ve| have|'ll| will|'m) (?:now )?(?:set|skip|paus|play|open|mut|turn|remind|start|add|stop|watch|clos|lower|rais)\w*\b|^\W*(?:done|paused|muted|playing|opened)\b"
 ONLINE = r"(?i)\b(?:weather|forecast|news|prices?|stocks?|scores?|online|internet|google|youtube|twitter|reddit|github|inbox|repl(?:y|ied))\b"
 FAR = r"(?i)\b(?:github|gitlab|inbox|repl(?:y|ied)|(?:any|new|unread) (?:e-?)?(?:mails?|messages?|dms?))\b"          # it would look in the files and make up an answer from them
 SAID_SO = {"remember": r"(?i)\bI(?:'ll| will)(?: always)? (?:remember|keep .{1,40} in mind)\b|\bnoted\b", "remind": r"(?i)\bI(?:'ll| will) remind you\b", "watch": r"(?i)\bI(?:'ll| will) (?:let you know|tell you|ping you|notify you)\b", "stop_watch": r"(?i)\bstopped (?:watching|tracking)\b", "start_agent": r"(?i)\bI(?:'ll|'ve| will| have) (?:get|got|put|send|sent|start|started) (?:an?|the) (?:\w+ )?(?:agent|coder)\b"}
@@ -103,7 +104,7 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
     `taught`: lessons that fit this message. They come after everything the server has already read, and the chat history doesn't keep them.
     `parts`: how many things those lessons say to do."""
     talk = [*opening(facts), *history, {"role": "user", "content": taught + sent(message, now)}]
-    before, used, last, told = None, set(), False, False; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
+    before, used, last, told, results = None, set(), False, False, []; owed = {t for t, asked in PROMISES.items() if re.search(asked, message, re.I)}
     for step in range(steps + 1):
         got = stream(talk, spec, show, answer=last or step == steps)
         if got is None: return "my brain didn't answer (is the model server up?), try again"
@@ -116,6 +117,8 @@ def chat(message, turn, spec, now, history=(), facts=(), show=None, steps=6, tau
             talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(What they told you before may already answer that. If they mean the same now, do it. If not, just answer.)"}]; taught = ""; continue
         if not calls and step == 0 and re.search(GAVE_UP, text) and not re.search(ONLINE, message):
             name, args = turn.guess(); calls = [{"id": "look0", "name": name, "args": json.dumps(args)}]; asked = [(name, calls[0]["args"])]; text = ""
+        if not calls and not told and results and all(r.startswith("not done") for r in results) and re.search(CLAIMS, text):
+            told = True; talk += [{"role": "assistant", "content": text}, {"role": "user", "content": "(Nothing was done, so don't say it was or will be. Answer me again.)"}]; continue
         if "<tool_call>" in text: text = text.split("<tool_call>")[0].strip() or NO_LUCK          # it wrote a call as words, so nothing ran
         if not calls: return text.strip() or "done"
         if last or step == steps: break

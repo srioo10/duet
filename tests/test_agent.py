@@ -331,7 +331,7 @@ def test_a_tool_call_written_as_words_is_not_shown(monkeypatch):
 def test_the_number_you_said_is_used_when_the_model_drops_it(monkeypatch):
     did = []; monkeypatch.setattr(tools, "sh", lambda *a, **k: did.append(a) or ("x,backlight,1,30%,2" if a[0] == "brightnessctl" else ""))
     assert tools.Turn(None, "stop the song and set brightness to 30").use("control", {"what": "brightness"}) == "Brightness is at 30%." and did[0][-1] == "30%"
-    for said, value, want in (("turn it down to 30", "down", "30%"), ("turn it down to 30", "down 30", "30%"), ("turn it down by 30", "down 30", "30%-"), ("a bit darker", "down", "10%-")): tools.Turn(None, said).use("control", {"what": "brightness", "value": value}); assert did[-1][-1] == want
+    for said, value, want in (("turn it down to 30", "down", "30%"), ("turn it down to 30", "down 30", "30%"), ("turn it down by 30", "down 30", "30%-"), ("a bit darker", "down", "10%-"), ("brightness 40%", "+5%", "40%")): tools.Turn(None, said).use("control", {"what": "brightness", "value": value}); assert did[-1][-1] == want
     did[1:] = []
     assert "not changed" in tools.Turn(None, "volume 20 and brightness 30").use("control", {"what": "brightness"}) and len(did) == 1
 
@@ -527,6 +527,7 @@ def test_a_habit_covers_every_message_about_that_action():
 def test_own_words_are_found_in_what_you_explain():
     found = lambda said, wrong: lessons.own_words(lesson(said, wrong))
     assert found("time to zap", "zap means pause and mute") == ["zap"] and found("start an agent on nest", "when i call it nest i mean ~/projects/harbor") == ["nest"] and found("movie time", "when i say movie time dim it") == ["movie time"]
+    assert found("chill the screen a bit", "chill on the screen means brightness 20") == ["chill"] and found("chill the volume", "when i say chill for volume i want 40") == ["chill"]
     assert found("remind me later to eat", "my later reminder is at 18:00") == ["later"] and lessons.has_own_word("how big are the whales", lesson("open the whale", "the whale means blender"))
     assert lessons.fits("hit decompress for me", [lesson("hit zap for me", "zap means pause")]) == []
     assert found("i really should pause spotify", "i was only thinking about pausing spotify, don't") == []
@@ -562,3 +563,8 @@ def test_a_total_goes_through_the_calculator(monkeypatch):
 def test_a_lesson_teaches_the_way_not_the_numbers_of_that_day():
     l = lesson("do both files fit", "add 4.9 and 140 gb, only 105 is free, so no"); assert "add N and N gb, only N is free" in lessons.hint([l]) and "105" not in lessons.hint([l])
     assert "volume 40" in lessons.hint([lesson("chill", "chill means volume 40")]) and "at 9" in lessons.hint([lesson("remind me to eat", "always at 9", steps=[["remind", {"at": "9"}]])])
+
+
+def test_it_does_not_claim_what_was_refused(monkeypatch):
+    sent = scripted(monkeypatch, [("control", {"what": "pause"})], "Okay, I'll pause it for you.", "want me to pause it?"); d, p = make(); d.talk("should i pause it", "phone")
+    assert p.sent == ["want me to pause it?"] and "Nothing was done" in sent[2][-1]["content"]

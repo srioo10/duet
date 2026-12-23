@@ -208,7 +208,7 @@ def control(t, what, value=""):
         if got := t.sh("playerctl", what): return got
         song = t.sh("playerctl", "metadata", "--format", "{{artist}} - {{title}}"); return Done("Paused." if what == "pause" else {"play": "Playing", "next": "Skipped, now on", "previous": "Went back, now on"}[what] + f" {song}.")
     if what in ("mute", "unmute") or v in ("mute", "unmute"): v = what if what in ("mute", "unmute") else v; got = t.sh("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", str(int(v == "mute"))); return got or Done(v.capitalize() + "d.")
-    if len(said := re.findall(r"\b\d{1,3}\b", t.said)) == 1 and not re.search(rf"\bby {said[0]}\b", t.said) and (not re.search(r"\d", v) or f"to {said[0]}" in t.said): v = said[0]          # you said one number, so that's the one, whatever the model made of it
+    if len(said := re.findall(r"\b\d{1,3}\b", t.said)) == 1 and not re.search(rf"\bby {said[0]}\b", t.said) and (not re.search(r"\d", v) or re.search(rf"(?i)\b(?:to|at|vol\w*|brightness) {said[0]}\b", t.said)): v = said[0]          # you said one number, so that's the one, whatever the model made of it
     m = re.fullmatch(r"(up|down|[+-])?\s*(?:by|to)?\s*(\d{1,3})?\s*%?\s*([+-])?", v)
     if not m or not v: return f"{what} not changed: it needs a value, like 40, up or down"
     sign = {"up": "+", "down": "-"}.get(m[1], m[1] or m[3] or ""); n = min(int(m[2] or 10), 100)

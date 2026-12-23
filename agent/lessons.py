@@ -30,8 +30,8 @@ def own_words(lesson):
     for n in (3, 2, 1):
         for run in (" ".join(said[i:i + n]) for i in range(len(said) - n + 1)):
             if all(w in PLAIN for w in run.split()) or any(run in f for f in found): continue
-            if re.search(rf"\b{re.escape(run)} (?:\w+ )?(?:means?|meant|is (?:my|what|how|when|short|a|the|for|\w+[./_-]\S+)|= )|\bfor {re.escape(run)} i\b|\bmy {re.escape(run)} (?:\w+ )?(?:is|are)\b|\b(?:say|call|calls|called|mention|write|type)(?: \w+){{0,2}} {re.escape(run)}\b", wrong) or re.search(rf"\b{re.escape(run)}\s*[:=]", lesson["wrong"].lower()): found.append(run)
-    return found
+            if re.search(rf"\b{re.escape(run)} (?:(?:\w+ ){{0,3}}(?:means?|meant)\b|(?:\w+ )?(?:is (?:my|what|how|when|short|a|the|for|\w+[./_-]\S+)|= ))|\bfor {re.escape(run)} i\b|\bmy {re.escape(run)} (?:\w+ )?(?:is|are)\b|\b(?:say|call|calls|called|mention|write|type)(?: \w+){{0,2}} {re.escape(run)}\b", wrong) or re.search(rf"\b{re.escape(run)}\s*[:=]", lesson["wrong"].lower()): found.append(run)
+    yours = [f for f in found if any(w not in PLAIN and stem(w) not in KNOWN for w in f.split())]; return yours or found          # in "chill the volume" the word that needed explaining is chill
 
 
 def has_own_word(message, lesson): plain = lambda text: f" {' '.join(stem(w) for w in split(text))} "; return any(plain(w) in plain(message) for w in own_words(lesson))
