@@ -117,7 +117,7 @@ class Rehearsal(tools.Turn):
     def sure(self, question): return True
     def launch(self, app): pass
     def sh(self, *args, **k):
-        if args[0] not in ("playerctl", "wpctl", "brightnessctl"): return tools.sh(*args, **k) if args[0] != "bash" or tools.rem_guard.plainly_read_only(args[2], tools.policy.config()) else ""
+        if args[0] not in ("playerctl", "wpctl", "brightnessctl"): return tools.sh(*args, **k) if args[0] != "bash" or tools.rem_guard.plainly_read_only(args[2], tools.policy.config(), tools.HOME) else ""
         n = (re.findall(r"\d+", args[-1]) or [self.level])[0]
         if "set-volume" in args: self.level = n
         return {"get-volume": f"Volume: {int(self.level) / 100:.2f}", "metadata": "a song", "-m": f"x,backlight,1,{n}%,1"}.get(args[1], "")

@@ -67,12 +67,13 @@ def match(name):
 
 
 def failed():
-    out = []
+    """Services that have failed, or None if nothing would say."""
+    out, asked = [], False
     for who in (["--user"], []):
-        try: text = subprocess.run(["systemctl", *who, "--failed", "--no-legend", "--plain"], capture_output=True, text=True, timeout=10).stdout
+        try: p = subprocess.run(["systemctl", *who, "--failed", "--no-legend", "--plain"], capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired): continue
-        out += [l.split()[0] for l in text.splitlines() if l.split()]
-    return out
+        asked = asked or not p.returncode; out += [l.split()[0] for l in p.stdout.splitlines() if l.split()]
+    return out if asked else None
 
 
 def memory():
@@ -89,7 +90,7 @@ def odd(progs, broken=(), free=100):
         elif p.exe.endswith(" (deleted)") and not path.startswith(INSTALLED) and not os.path.exists(path):      # still there = it was just updated
             out[f"gone {path}"] = f"{p.name} is running but its file was deleted: {path} (pid {p.pid})"
         if p.exe and KERNEL.match(p.comm): out[f"mask {path}"] = f"{path} calls itself {p.comm!r}, which is a kernel name (pid {p.pid})"
-    for u in broken: out[f"failed {u}"] = f"the service {u} has failed"
+    for u in broken or (): out[f"failed {u}"] = f"the service {u} has failed"
     if free < 8:
         mb = collections.Counter()
         for p in progs: mb[p.name] += p.mb
@@ -98,8 +99,8 @@ def odd(progs, broken=(), free=100):
 
 
 def check():
-    found = odd(scan(), failed(), memory())
-    return "Something's off:\n" + "\n".join(f"- {t}" for t in found.values()) if found else "Nothing odd: no programs from temp folders or deleted files, no fake kernel names, no failed services, memory is fine."
+    found = odd(scan(), broken := failed(), memory()); blind = "" if broken is not None else "\nI couldn't ask about services: systemctl didn't answer."
+    return ("Something's off:\n" + "\n".join(f"- {t}" for t in found.values()) if found else f"Nothing odd: no programs from temp folders or deleted files, no fake kernel names, {'' if blind else 'no failed services, '}memory is fine.") + blind
 
 
 def strangers(progs):
@@ -108,10 +109,10 @@ def strangers(progs):
 
 
 def open_ports():
-    """{program or port: port} for what accepts connections from outside this laptop."""
-    try: text = subprocess.run(["ss", "-Htlnp"], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.TimeoutExpired): return {}
-    return parse_ports(text)
+    """{program or port: port} for what accepts connections from outside this laptop, or None if it couldn't look."""
+    try: p = subprocess.run(["ss", "-Htlnp"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired): return None
+    return None if p.returncode else parse_ports(p.stdout)
 
 
 def parse_ports(text):

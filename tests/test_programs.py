@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "guard")]
 import pytest
-import brain, remd, programs
+import brain, remd, programs, tools
 from programs import Prog
 
 
@@ -100,3 +100,21 @@ def test_the_laptop_watch_learns_first_then_tells_each_thing_once(monkeypatch):
     assert ticks[0] == 0                                                  # what's there at first is normal
     assert text.count("never seen here before: tool") == 1 and text.count("python now accepts connections") == 1 and "spotify" not in text
     assert text.count("a.service has failed") == 2                         # told again only after it cleared up
+
+
+def test_a_look_that_failed_is_not_all_clear(monkeypatch):
+    world = {"ports": None, "failed": ["a.service"]}; monkeypatch.setattr(programs, "scan", lambda: []); monkeypatch.setattr(programs, "open_ports", lambda: world["ports"]); monkeypatch.setattr(programs, "failed", lambda: world["failed"]); monkeypatch.setattr(programs, "memory", lambda: 50)
+    phone = Phone(); d = remd.REM(phone); w = remd.LaptopWatch(d); w.every = 1
+    steps = iter([lambda: world.update(failed=None, ports={"sshd": "22"}), lambda: world.update(failed=["a.service"]), lambda: None, lambda: world.update(ports={"sshd": "22", "python": "8000"}), lambda: None])
+    def step(_):
+        if f := next(steps, None): f()
+        else: w.stopped = True
+    monkeypatch.setattr(remd.time, "sleep", step); w.loop(); monkeypatch.undo(); text = "\n".join(phone.sent)
+    assert text.count("a.service has failed") == 1 and "sshd" not in text and text.count("python now accepts") == 1          # not told twice, and the first ports it could see are the normal ones
+
+
+def test_it_says_what_it_couldnt_ask(monkeypatch):
+    def gone(*a, **k): raise FileNotFoundError
+    monkeypatch.setattr(programs.subprocess, "run", gone); assert programs.failed() is None and programs.open_ports() is None
+    monkeypatch.setattr(programs, "scan", lambda: []); monkeypatch.setattr(programs, "memory", lambda: 50); got = programs.check(); assert "no failed services" not in got and "couldn't ask about services" in got
+    monkeypatch.setattr(tools, "sh", lambda *a, **k: ""); assert "nothing" not in tools.see(tools.Turn(None, "x"), "network")

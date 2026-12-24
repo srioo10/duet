@@ -22,7 +22,7 @@ commands (you see what one would change before it runs), open apps, play music, 
 The guard hook asks REM before it would stop an agent with a question: if the session is watched, REM asks your phone
 and hands your yes or no back to the agent.
 """
-import collections, copy, json, os, re, signal, socket, subprocess, sys, threading, time
+import collections, copy, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -298,7 +298,7 @@ class REM:
             same = [i for i, x in self.watches.items() if str(x) == str(w)]
             if not same: i = next(k for k in range(1, len(self.watches) + 2) if k not in self.watches); self.watches[i] = w
         if same: say(f"already watching that: [{same[0]}] {w}"); return None
-        say(f"[{i}] {w}"); threading.Thread(target=w.loop, daemon=True).start(); self.save(); return i
+        say(f"[{i}] {w}"); threading.Thread(target=w.run, daemon=True).start(); self.save(); return i
 
     # ---- sleeping, waking and remembering --------------------------------------------------------------------------
     def save(self): store("watches.json", lambda: [[*w.saved, w.then] for w in list(self.watches.values()) if w.saved])
@@ -312,7 +312,7 @@ class REM:
             try:
                 if kind == "session" and not any(PROJECTS.glob(f"*/{arg}.jsonl")): raise ValueError("gone")
                 w = SAVED[kind](self, arg); w.then = (then or [""])[0]; self.add(w)
-            except ValueError: lost.append(f"{kind} {arg}")
+            except ValueError as e: lost.append(f"{kind} {arg}" + (f" ({e})" if kind == "kaggle" else ""))
         text = "REM is up."
         if self.watches: text += " Watching: " + "; ".join(f"[{i}] {w}" for i, w in self.watches.items())
         else: text += ' Talk to me normally, like "keep an eye on this session" or "whats going on"'
@@ -326,7 +326,7 @@ class REM:
                 if w.saved: w.stopped = True; self.watches.pop(i, None)       # not save(): the file is what /start reads
             if self.server: stop(self.server); self.server = None
             text = "Going to sleep: watches paused, " + ("but the model is still loaded, something else started it." if brain.up() else "model unloaded.")
-            if self.watches: text += " An agent I started is still working; I'll text you when it's done."
+            if any(not w.finished for w in self.watches.values()): text += " An agent I started is still working; I'll text you when it's done."
             return text + " Send /start to wake me."
 
     def wake(self):
@@ -392,13 +392,21 @@ def running():
 # ---- watches ---------------------------------------------------------------------------------------------------------
 
 class Watch:
-    stopped, sid, saved = False, None, None            # saved: (kind, argument) to pick it up again after a restart
+    stopped, finished, sid, saved = False, False, None, None            # saved: (kind, argument) to pick it up again after a restart
     def recent(self): return ""
     then = ""                                          # a next step in plain words, done once when there's news
     def tell(self, text, urgent=False, news=True):
         if self.stopped: return
         self.rem.tell(text, urgent)
         if news and self.then: then, self.then = self.then, ""; self.rem.save(); self.rem.next_step(text, then)
+    def drop(self):
+        if self.stopped: return                        # asleep: the saved list is what /start reads
+        with self.rem.lock: self.rem.watches = {i: w for i, w in self.rem.watches.items() if w is not self}
+        self.rem.save()
+    def run(self):
+        """A watch that breaks says so and goes. It never stays in the list looking busy."""
+        try: self.loop()
+        except Exception as e: self.tell(f"{self}: I had to stop watching this, it broke: {e}", urgent=True, news=False); self.drop()
 
 
 class SessionWatch(Watch):
@@ -470,13 +478,19 @@ class FolderWatch(Watch):
             for n in files:
                 try: out[os.path.join(dp, n)] = os.stat(os.path.join(dp, n)).st_mtime_ns
                 except OSError: pass
+        os.scandir(self.root).close()                  # a folder that's gone or locked looks empty to os.walk; this makes it an error
         return out
 
     def loop(self):
         # shortcut: polls every few seconds; switch to inotify if you watch huge trees
-        before = self.snap()
+        before, lost = self.snap(), False
         while not self.stopped:
-            time.sleep(self.every); now = self.snap()
+            time.sleep(self.every)
+            try: now = self.snap()
+            except OSError:                            # moved, deleted or unplugged: what was in it can't be known
+                if not lost: self.tell(f"{self} can't be read any more. It was moved, deleted or unplugged. I'll go on when it's back", urgent=True, news=False)
+                lost = True; continue
+            lost = False
             made = [p for p in now if p not in before]; gone = [p for p in before if p not in now]; changed = [p for p in now if p in before and now[p] != before[p]]
             if made or gone or changed:
                 rel = lambda ps: ", ".join(os.path.relpath(p, self.root) for p in ps[:4]) + (f" +{len(ps) - 4}" if len(ps) > 4 else "")
@@ -485,19 +499,31 @@ class FolderWatch(Watch):
             before = now
 
 
+def kaggle_program(): return next((str(p) for p in (HOME / ".venvs/kaggle/bin/kaggle", HOME / ".local/bin/kaggle") if p.exists()), None) or shutil.which("kaggle")
+
+
 class KaggleWatch(Watch):
-    def __init__(self, rem, kernel): self.rem, self.kernel, self.saved = rem, kernel, ("kaggle", kernel)
+    OVER = ("COMPLETE", "ERROR", "CANCELACKNOWLEDGED")          # Kaggle's other states (QUEUED, RUNNING, CANCEL_REQUESTED, NEW_SCRIPT) can still change
+    def __init__(self, rem, kernel):
+        self.rem, self.kernel, self.saved = rem, kernel, ("kaggle", kernel)
+        if not kaggle_program(): raise ValueError("I can't watch Kaggle runs, the kaggle program isn't installed")
     def __str__(self): return f"kaggle {self.kernel}"
 
+    def look(self):
+        """Its state, or None if the check failed, and the last thing the kaggle program said."""
+        try: p = subprocess.run([kaggle_program() or "kaggle", "kernels", "status", self.kernel], capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired: return None, "no answer in a minute"
+        m = re.search(r'has status "(?:KernelWorkerStatus\.)?(\w+)"', p.stdout); return m and m[1], ((p.stdout + p.stderr).strip().splitlines() or ["it said nothing"])[-1][:200]
+
     def loop(self):
-        kaggle = next((p for p in (HOME / ".venvs/kaggle/bin/kaggle", Path("/usr/bin/kaggle")) if p.exists()), "kaggle")
+        failed = 0
         while not self.stopped:
-            out = subprocess.run([str(kaggle), "kernels", "status", self.kernel], capture_output=True, text=True).stdout
-            state = (re.search(r'"(?:KernelWorkerStatus\.)?(\w+)"', out) or [None, "unknown"])[1]
+            state, said = self.look()
             if self.stopped: return
-            if state not in ("RUNNING", "QUEUED"):
-                self.tell(f"{self} ended: {state}", urgent=True); self.rem.watches = {i: w for i, w in self.rem.watches.items() if w is not self}; self.rem.save(); return
-            time.sleep(300)
+            if state and state.upper().replace("_", "") in self.OVER: self.tell(f"{self} ended: {state}", urgent=True); self.drop(); return
+            failed = 0 if state else failed + 1
+            if failed == 3: self.tell(f"{self}: I can't check it, {failed} tries over half an hour failed ({said}). I'm still trying", news=False)
+            time.sleep(min(300 * 2 ** failed, 1800))
 
 
 class AppWatch(Watch):
@@ -526,8 +552,9 @@ class LaptopWatch(Watch):
         except (OSError, ValueError): normal = None
         while not self.stopped:
             now, t = programs.scan(), time.time(); strangers, ports = programs.strangers(now), programs.open_ports()
-            if normal is None: normal = {"programs": list(strangers), "ports": list(ports), "told": []}
-            found = programs.odd(now, programs.failed(), programs.memory())
+            if normal is None: normal = {"programs": list(strangers), "ports": None, "told": []}
+            if normal["ports"] is None and ports is not None: normal["ports"] = list(ports)
+            found = programs.odd(now, broken := programs.failed(), programs.memory())
             for name, pct in programs.cpu(before, now, max(t - t0, 1)).items():
                 busy[name] = (busy.get(name, []) + [pct])[-programs.BUSY_FOR:]
             for name in [n for n in busy if n not in {p.name for p in now}]: del busy[name]
@@ -539,9 +566,9 @@ class LaptopWatch(Watch):
             for k in fresh & maybe:                    # seen twice, so not just a command passing by
                 p = strangers[k]; news.append(f"new program, never seen here before: {p.name}, from {p.exe} (pid {p.pid})"); normal["programs"].append(k)
             maybe = fresh
-            for k, port in ports.items():
+            for k, port in (ports or {}).items():
                 if k not in normal["ports"]: news.append(f"{k} now accepts connections from the network (port {port})"); normal["ports"].append(k)
-            normal["told"] = list(found)               # once it clears up, it may be told again
+            normal["told"] = list(found) + [k for k in normal["told"] if broken is None and k.startswith("failed ")]               # once it clears up, it may be told again. Services that couldn't be asked about haven't cleared up
             store("normal.json", lambda: normal)
             if news: self.last += news; self.tell("laptop: " + "\n".join(news), urgent=True)
             before, t0 = now, t
@@ -555,13 +582,14 @@ class TaskRun(Watch):
     def __init__(self, rem, d, task):
         self.rem, self.dir, self.task, self.sid, self.last = rem, Path(d).expanduser().resolve(), task, None, []
         if not self.dir.is_dir(): raise ValueError(f"{self.dir} isn't a folder")
-        import uuid; self.sid = str(uuid.uuid4())
-    def __str__(self): return f"task in {self.dir.name}: {self.task[:60]}"
+        if not (exe := shutil.which("claude")): raise ValueError("I can't start agents, the claude program isn't installed")
+        self.exe = exe; import uuid; self.sid = str(uuid.uuid4())
+    def __str__(self): return f"task in {self.dir.name}: {self.task[:60]}{' (finished)' if self.finished else ''}"
     def recent(self): return " | ".join(self.last[-6:])
 
     def loop(self):
         hooks = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"python3 {GUARD} hook", "timeout": 600}]}]}}
-        p = subprocess.Popen(["claude", "-p", self.task, "--session-id", self.sid, "--settings", json.dumps(hooks), "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"],
+        p = subprocess.Popen([self.exe, "-p", self.task, "--session-id", self.sid, "--settings", json.dumps(hooks), "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"],
                              cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         result = ""
         for line in p.stdout:
@@ -571,20 +599,18 @@ class TaskRun(Watch):
             for b in ((j.get("message") or {}).get("content") or []) if j.get("type") == "assistant" else []:
                 if b.get("type") == "tool_use": self.last.append(f"{b['name']}: {str((b.get('input') or {}).get('command') or (b.get('input') or {}).get('file_path') or '')[:80]}"); say(f"  task {self.sid[:8]}", self.last[-1])
             if j.get("type") == "result": result = j.get("result") or j.get("subtype", "")
-        p.wait(); self.tell(f"{self} done ({'ok' if p.returncode == 0 else f'exit {p.returncode}'}): {brain.summarize(result, self.recent())}", urgent=True)
+        p.wait(); name = str(self); self.finished = True; self.tell(f"{name} done ({'ok' if p.returncode == 0 else f'exit {p.returncode}'}): {brain.summarize(result, self.recent())}", urgent=True)
 
 
 class Reminder(Watch):
     def __init__(self, rem, arg): self.rem, self.saved = rem, ("reminder", arg); self.text, self.due, self.daily = json.loads(arg)
-    def __str__(self): return f"reminder {time.strftime('%a %H:%M', time.localtime(self.due))}{' daily' if self.daily else ''}: {self.text}"
+    def __str__(self): return f"reminder {time.strftime('%a %H:%M' if tools.days_to(self.due) < 7 else '%a %-d %b %Y %H:%M', time.localtime(self.due))}{' daily' if self.daily else ''}: {self.text}"
 
     def loop(self):
         while not self.stopped:
             if time.time() < self.due: time.sleep(min(1, max(0, self.due - time.time()))); continue
             late = time.time() - self.due > 300; self.tell(f"⏰ {self.text}" + (f" (was due {time.strftime('%a %H:%M', time.localtime(self.due))})" if late else ""), urgent=True)
-            if not self.daily:
-                with self.rem.lock: self.rem.watches = {i: w for i, w in self.rem.watches.items() if w is not self}
-                self.rem.save(); return
+            if not self.daily: self.drop(); return
             while self.due <= time.time(): self.due = tools.when(time.strftime("tomorrow %H:%M", time.localtime(self.due)), self.due)[0]
             self.saved = ("reminder", json.dumps([self.text, self.due, True])); self.rem.save()
 

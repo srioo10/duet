@@ -183,6 +183,26 @@ def test_times(text, want):
     assert time.strftime("%a %H:%M", time.localtime(due)) == want and daily == text.startswith("every")
 
 
+@pytest.mark.parametrize("start, text, want", [((2026, 12, 22), "in 2 months", "2027-02-22 14:00"), ((2027, 1, 31), "in a month", "2027-02-28 14:00"), ((2028, 1, 31), "1 month", "2028-02-29 14:00"), ((2027, 1, 31), "in 3 months", "2027-04-30 14:00"),
+                                               ((2028, 2, 29), "in a year", "2029-02-28 14:00"), ((2028, 2, 29), "in 4 years", "2032-02-29 14:00"), ((2026, 12, 31), "in 1 month", "2027-01-31 14:00"), ((2026, 12, 22), "half a year", "2027-06-22 14:00"),
+                                               ((2026, 12, 22), "in 2 weeks", "2027-01-05 14:00"), ((2026, 12, 22), "1w", "2026-12-29 14:00"), ((2026, 12, 30), "in 3 days", "2027-01-02 14:00"), ((2026, 12, 22), "1.5 days", "2026-12-24 02:00"),
+                                               ((2026, 12, 22), "in 2 hrs", "2026-12-22 16:00"), ((2026, 12, 22), "90 secs", "2026-12-22 14:01"), ((2026, 12, 22), "5 mins", "2026-12-22 14:05"), ((2026, 12, 22), "thurs 9am", "2026-12-24 09:00")])
+def test_weeks_months_and_years_go_by_the_calendar(start, text, want):
+    due, daily = tools.when(text, time.mktime((*start, 14, 0, 0, 0, 0, -1))); assert time.strftime("%Y-%m-%d %H:%M", time.localtime(due)) == want and not daily
+
+
+@pytest.mark.parametrize("text", ["in 2 moons", "in 5 hamsters", "in 3 dozen", "in 2 semesters", "in 10 mb", "am", "as", "in 1.5 months", "next month 9am", "money 5", "in 99999 years", "in 999999999 days", "9" * 400 + " days", "in 2 months or so"])
+def test_a_time_it_cant_read_is_an_error_never_a_wrong_time(text):
+    with pytest.raises(ValueError, match="I can't read the time"): tools.when(text)
+
+
+def test_a_far_reminder_says_its_date():
+    d, _ = make(); t = tools.Turn(d, "remind me to renew it"); now = time.localtime(); day = lambda got: re.search(r"on (\d+) (\w+) (\d{4}) at", got)
+    got = t.use("remind", {"text": "renew it", "at": "in 1 year"}); assert int(day(got)[3]) == now.tm_year + 1
+    t.use("remind", {"text": "renew it", "at": "in 1 week"}); t.use("remind", {"text": "renew it", "at": "in 2 weeks"}); assert len(d.watches) == 3 and all(re.search(r"\d+ \w+ \d{4}", str(w)) for w in d.watches.values())          # same weekday and time, but not the same reminder
+    [setattr(w, "stopped", True) for w in d.watches.values()]
+
+
 def test_daily_is_your_word_not_the_models():
     seen = []; D = type("D", (), {"remind": lambda s, text, due, daily: seen.append(daily)})()
     for said in ("remind me daily at 9 to stretch", "every morning at 9 tell me to stretch", "remind me at 9 to stretch", "remind me daily to eat and remind me at 9 to stretch"): tools.Turn(D, said).use("remind", {"text": "stretch", "at": "tomorrow 9am"})
@@ -306,6 +326,7 @@ def test_both_dates_from_today_are_enough_for_the_days_between():
 
 
 def test_a_guess_after_failed_sums_isnt_an_answer(monkeypatch):
+    monkeypatch.setattr(remd.REM, "now", lambda d: "Tuesday")          # a real clock may show a 13, and then 13 came from somewhere
     bad = [("calculate", {"what": "exam minus exam"})]; sent = scripted(monkeypatch, bad, "13 days between them", "13 days, really"); d, p = make(); d.talk("how many days between my exams", "phone"); assert "13 didn't come from" in str(sent) and "couldn't find that out" in p.sent[-1]
     scripted(monkeypatch, bad, "13 days between them", [("calculate", {"what": "14 Jan to 19 Jan"})], "5 days"); d, p = make(); d.talk("how many days between 14 Jan and 19 Jan", "phone"); assert p.sent == ["5 days"]
 
@@ -518,7 +539,8 @@ def test_a_lesson_that_fired_wrongly_learns_where_not_to():
     assert not lessons.fits("what does zap do in vim then", d.lessons()[:1]) and lessons.fits("zap it now", d.lessons()[:1])
 
 
-def test_a_dry_run_leaves_the_real_watches_alone(tmp_path):
+def test_a_dry_run_leaves_the_real_watches_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(remd.shutil, "which", lambda name: "/bin/true")
     d, p = make(); d.watch("folder", str(tmp_path)); w = d.watches[1]; dry = remd.Dry(d)
     assert "stopped" in dry.unwatch("1") and "watching" in dry.watch("laptop"); dry.remember("x"); dry.remind("x", time.time() + 9); dry.start_agent(str(tmp_path), "x")
     assert list(d.watches) == [1] and not w.stopped and d.facts() == [] and not p.sent and len(json.loads((remd.STATE / "watches.json").read_text())) == 1; w.stopped = True
@@ -645,3 +667,80 @@ def test_a_file_you_name_is_looked_up_before_it_answers(monkeypatch):
     seen = []; monkeypatch.setitem(tools.TOOLS, "find", (lambda t, text, folder="~": seen.append(text) or "sizes.txt: kitti-mini.zip 12 GB", *tools.TOOLS["find"][1:]))
     ask = "how much is free after kitti-mini.zip and rust-toolchain.tar"; sent = scripted(monkeypatch, "101 GB free left.", "91.6 GB"); d, p = make(); assert brain.chat(ask, tools.Turn(d, ask), tools.SPEC, "now") == "91.6 GB" and seen == ["kitti-mini.zip", "rust-toolchain.tar"]
     sent = scripted(monkeypatch, "No idea, I'm offline."); d, p = make(); brain.chat("is github.com down", tools.Turn(d, "is github.com down"), tools.SPEC, "now"); assert len(seen) == 2
+
+
+# ---- a check that failed is not news -------------------------------------------------------------------------------------
+
+def kaggle(monkeypatch, *outs):
+    """KaggleWatch with these answers from the kaggle program, one per check. Returns the watch, REM, the phone and the waits in between."""
+    left, waits = list(outs), []; monkeypatch.setattr(remd, "kaggle_program", lambda: "kaggle"); d, p = make(); w = remd.KaggleWatch(d, "me/job"); w.then = "check it"; d.watches[1] = w; d.next_step = lambda news, then: p.sent.append("next: " + then)
+    def run(*a, **k):
+        if not left: w.stopped = True; return remd.subprocess.CompletedProcess(a, 1, "", "")
+        if isinstance(o := left.pop(0), Exception): raise o
+        return remd.subprocess.CompletedProcess(a, 0 if o.startswith("me/job has") else 1, o, "")
+    monkeypatch.setattr(remd.subprocess, "run", run); monkeypatch.setattr(remd.time, "sleep", waits.append); return w, d, p, waits
+
+
+has = lambda state: f'me/job has status "KernelWorkerStatus.{state}"\n'
+
+
+def test_a_failed_kaggle_check_never_ends_the_watch(monkeypatch):
+    w, d, p, waits = kaggle(monkeypatch, has("RUNNING"), "", remd.subprocess.TimeoutExpired("kaggle", 60), "Cannot access kernel 'me/job'", "", "", has("RUNNING"), has("COMPLETE")); w.loop()
+    assert waits == [300, 600, 1200, 1800, 1800, 1800, 300]          # longer between tries while it fails, then back to normal
+    assert len(p.sent) == 3 and "can't check" in p.sent[0] and "Cannot access kernel" in p.sent[0] and "still trying" in p.sent[0]           # said once, and it isn't news
+    assert p.sent[1:] == ["kaggle me/job ended: COMPLETE", "next: check it"] and not d.watches
+
+
+@pytest.mark.parametrize("state, ends", [("QUEUED", False), ("RUNNING", False), ("NEW_SCRIPT", False), ("CANCEL_REQUESTED", False), ("SOMETHING_NEW", False), ("COMPLETE", True), ("ERROR", True), ("CANCEL_ACKNOWLEDGED", True)])
+def test_only_a_final_kaggle_state_ends_the_watch(monkeypatch, state, ends):
+    w, d, p, _ = kaggle(monkeypatch, has(state)); w.loop(); assert (p.sent == [f"kaggle me/job ended: {state}", "next: check it"]) == ends and (not d.watches) == ends and (ends or not p.sent)
+
+
+def test_no_kaggle_program_no_watch(monkeypatch):
+    monkeypatch.setattr(remd, "kaggle_program", lambda: None); d, p = make()
+    assert "kaggle program" in tools.Turn(d, "tell me when me/job is done").use("watch", {"kind": "kaggle", "target": "me/job"}) and not d.watches
+    with pytest.raises(ValueError, match="kaggle program"): d.order("/watch kaggle me/job", "phone")
+    remd.store("watches.json", lambda: [["kaggle", "me/job", ""]]); assert "kaggle program" in d.restore() and not d.watches
+
+
+def test_a_watch_that_breaks_says_so_and_goes():
+    d, p = make()
+    class W(remd.Watch):
+        def __init__(self): self.rem, self.then = d, "check it"
+        def __str__(self): return "folder x"
+        def loop(self): raise PermissionError("no way in")
+    d.add(W()); assert wait(lambda: p.sent and not d.watches) and "folder x" in p.sent[0] and "no way in" in p.sent[0] and len(p.sent) == 1
+
+
+def test_a_folder_that_cant_be_read_is_not_a_folder_that_was_emptied(tmp_path):
+    f = tmp_path / "usb"; f.mkdir(); (f / "a.txt").write_text("1"); d, p = make(); w = remd.FolderWatch(d, f); w.every = 0.05; threading.Thread(target=w.loop, daemon=True).start(); time.sleep(0.2)
+    f.rename(tmp_path / "away"); assert wait(lambda: p.sent); time.sleep(0.2); assert len(p.sent) == 1 and "can't be read" in p.sent[0] and "a.txt" not in p.sent[0]
+    (tmp_path / "away" / "b.txt").write_text("2"); (tmp_path / "away").rename(f); assert wait(lambda: len(p.sent) == 2) and "new b.txt" in p.sent[1] and "a.txt" not in p.sent[1]; w.stopped = True
+
+
+def test_an_agent_without_claude_is_refused_and_a_finished_one_says_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(remd.shutil, "which", lambda name: None); d, p = make("yes")
+    assert "claude program" in tools.Turn(d, "start an agent").use("start_agent", {"folder": str(tmp_path), "task": "fix it"}) and not d.watches
+    exe = tmp_path / "claude"; exe.write_text("#!/bin/sh\necho '{\"type\": \"result\", \"result\": \"fixed\"}'\n"); exe.chmod(0o755); monkeypatch.setattr(remd.shutil, "which", lambda name: str(exe)); d.start_agent(str(tmp_path), "fix it")
+    assert wait(lambda: any("fixed" in x for x in p.sent)) and wait(lambda: "(finished)" in str(d.watches[1])) and "[2]" in d.start_agent(str(tmp_path), "fix it"); assert wait(lambda: "(finished)" in str(d.watches[2]))
+    monkeypatch.setattr(brain, "up", lambda: False); assert "still working" not in d.sleep()
+
+
+# ---- laptops that aren't this one ----------------------------------------------------------------------------------------
+
+def test_a_laptop_without_sensor_or_battery_says_so(monkeypatch):
+    monkeypatch.setattr(rem_guard, "laptop", lambda: (None, None, True)); d, _ = make(); d.busiest = lambda: "most cpu"; got = tools.see(tools.Turn(d, "x"), "busy")
+    assert "0°C" not in got and "None" not in got and "charging stops" not in got and "no heat sensor" in got and "no battery" in got
+    monkeypatch.setattr(rem_guard, "laptop", lambda: (50, 90, True)); monkeypatch.setattr(tools, "charge_stop", lambda: None); assert "battery 90%, plugged in" in (got := tools.see(tools.Turn(d, "x"), "busy")) and "on purpose" not in got
+    monkeypatch.setattr(tools, "charge_stop", lambda: 80); assert "plugged in (charging stops at 80% on purpose)" in tools.see(tools.Turn(d, "x"), "busy")
+
+
+def test_commits_are_found_wherever_you_keep_your_projects(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "HOME", tmp_path); git = lambda d, *a: tools.sh("git", "-c", "user.name=t", "-c", "user.email=t@t", *a, cwd=d)
+    for where in ("code/app", "Desktop/a/b/c/deep", ".cache/hidden", "x/node_modules/dep"): d = tmp_path / where; d.mkdir(parents=True); git(d, "init", "-q"); git(d, "commit", "-q", "--allow-empty", "-m", "did " + d.name)
+    (tmp_path / "code/app/new.txt").write_text("x"); got = tools.work(); assert "app: 1 commits (did app), 1 files not committed" in got and "did deep" in got and "hidden" not in got and "dep:" not in got
+    monkeypatch.setattr(tools, "LOOK_FOR", -1); assert "didn't look everywhere" in tools.work()
+
+
+def test_find_says_when_ripgrep_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path)); (tmp_path / "failed.md").write_text("x"); monkeypatch.setattr(tools.shutil, "which", lambda name: None); got = tools.Turn(make()[0], "find my notes").use("find", {"text": "failed"}); assert "ripgrep" in got and "by content" not in got

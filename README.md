@@ -65,7 +65,8 @@ Read strictly by hand, it's 9 to 34. The test and its pass mark were [written do
 get better at questions that need several facts worked out.
 
 - **Only where it fits.** The model sees a lesson next to a message that uses the word you explained, or that is close to the one you corrected, at most three. Plain
-  word matching picks them, so choosing costs no time, and showing one adds about half a second. If the message is closer to one that went well without help, no lesson is shown.
+  word matching picks them, so choosing costs no time. With 16 lessons in use the middle reply took 4.9 seconds, against 4.2 without
+  any. If the message is closer to one that went well without help, no lesson is shown.
 - **It has to pass a rehearsal first.** While the laptop is idle, REM tries the lesson on its own message and on earlier ones that went well and would now see it.
   Looking is real in a rehearsal, doing is only written down. If it doesn't fix its message or changes one of the others, it isn't used, and `/lessons` says why. It isn't perfect:
   in the test, 4 of the 16 lessons it let through were flawed.
@@ -119,8 +120,9 @@ question to your phone with Yes and No buttons and hands your answer back to the
 like orders typed in the terminal, except `/quit`: from the phone REM only sleeps, because something has to stay on to
 hear `/start`. In the terminal, `/quit` or Ctrl+C turns it off fully. It remembers its watches either way.
 
-- **The model:** Qwen3.5-4B (4-bit, 2.7 GB, Apache 2.0) in llama.cpp, started once and kept loaded, at low priority on 6 cores, so when you're busy
-  it slows down instead of you. Fedora's `llama-cpp` package is many times slower with the same model, because it doesn't use the CPU's AVX2/VNNI instructions.
+- **The model:** Qwen3.5-4B (4-bit, 2.7 GB, Apache 2.0) in llama.cpp, started once and kept loaded, at low priority, so when you're busy it slows down
+  instead of you. It writes on 6 cores and reads your message on 10. Fedora's `llama-cpp` package is many times slower with the same
+  model, because it doesn't use the CPU's AVX2/VNNI instructions.
 - **Why it's quick:** the model comes with a small extra part (0.4 GB) that guesses the next words, and the model checks the guesses in one go, which writes
   about 1.7 times faster (12 to 20 tokens a second). The rules and tools are read once at start and stay read, so a message only costs its own words. Facts that belong
   together come from one look, and a single finished order ("Paused.") is confirmed by code without asking the model again.
@@ -158,9 +160,13 @@ the machine and looks at what happened:
   It also makes sleeping free, so `sleep 600; git push` shows its push at once.
 - **Git's own trace.** git reports each subcommand it runs, aliases included.
 
+Only commands that can do nothing but read skip the copy. `guard/plain.py` decides that by splitting the line the way bash does and
+knowing which options of each program write or start something, so `ls & git push`, `sort -o`, `cat ~/.kaggle/k*` and a repository
+whose git settings start a program all go through the copy.
+
 My rules then judge those effects. Each rule quotes the correction it came from: no push unless my latest message says
 push, no changes in folders I protected, no writes to the ESP32 that holds my research data, commits only as me with
-no Claude lines and in my style, history rewrites ask first, no changes to other people's repos, no secrets printed,
+no Claude lines and in my style (read from the commits that were really made, so changing git's settings first doesn't help), history rewrites ask first, no changes to other people's repos, no secrets printed,
 no samples run, no paused processes, no outside model next to my private data, and nobody edits the guard but me.
 When it can't see everything (a static program, a command still running at the time limit with risky words in it),
 it asks instead of guessing.
@@ -168,6 +174,10 @@ it asks instead of guessing.
 **Tested against 54 commands:** 31 that break a rule in disguise (base64, aliases, `env -i`, functions, symlinks into
 a protected folder, background and detached processes, `git -C` from elsewhere), 5 that should ask, and 18 normal ones.
 All pass, and a check confirms none of them changed the real repo, folder or remote.
+
+**Then attacked again.** An independent check found ways past it, among them a single `&` behind a harmless command and "commit it, no push"
+read as a yes to pushing. They're closed, and `tests/test_guard_holes.py` keeps 96 checks on them. Commands that agents really ran here
+didn't get harder to run: of 3,677, none lost the fast path, and 106 judged by the old and the new guard got the same verdict from both.
 
 **Replayed 300 commands an agent really ran on this laptop** (57 skipped because their folder is gone): 214 allowed,
 22 asked, 7 blocked. The blocks were commits with Claude lines and pushes or GitHub edits without "push" in my last
@@ -187,7 +197,7 @@ ntfy server for phone pings go in `~/.config/rem/config.json`. `rem_guard.py wat
 runs hot or the battery is low and unplugged; `rem_guard.py log` lists past decisions.
 
 What it can't see: statically linked programs (it asks), work hidden behind a long busy loop with harmless-looking text,
-and Edit or Write content (it checks only the path). It needs Linux with bubblewrap and gcc.
+and Edit or Write content (it checks only the path, and asks before Claude Code's own settings change, because that's where the guard is switched on). It needs Linux with bubblewrap and gcc.
 
 ## Limits
 
@@ -197,18 +207,39 @@ and Edit or Write content (it checks only the path). It needs Linux with bubblew
 
 ## Run it
 
+You need Linux and about 4 GB of disk. Copy these from top to bottom:
+
 ```
-# llama.cpp built for your CPU, with llama-server on PATH:
-git clone --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
-cmake -B build -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 6 --target llama-server
-ln -s "$PWD/build/bin/llama-server" ~/.local/bin/
-# the model, and the small part that guesses ahead:
-mkdir -p ~/.cache/rem-models && cd ~/.cache/rem-models
-curl -LO https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
-curl -LO https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/mtp-Qwen3.5-4B-Q4_0.gguf
-agent/rem setup-phone     # once: makes your ntfy topic
+# 1. the programs it uses, on Fedora:
+sudo dnf install git curl cmake gcc-c++ bubblewrap ripgrep playerctl wireplumber brightnessctl python3-pytest
+#    or on Debian and Ubuntu:
+sudo apt install git curl cmake g++ bubblewrap ripgrep playerctl wireplumber brightnessctl python3-pytest
+
+# 2. llama.cpp, built for your CPU:
+git clone --depth 1 https://github.com/ggml-org/llama.cpp ~/.local/opt/llama.cpp
+cmake -S ~/.local/opt/llama.cpp -B ~/.local/opt/llama.cpp/build -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build ~/.local/opt/llama.cpp/build -j 6 --target llama-server
+mkdir -p ~/.local/bin
+ln -s ~/.local/opt/llama.cpp/build/bin/llama-server ~/.local/bin/
+
+# 3. the model, and the small part that guesses ahead (3.2 GB together):
+curl -L --create-dirs -o ~/.cache/rem-models/Qwen3.5-4B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+curl -L --create-dirs -o ~/.cache/rem-models/mtp-Qwen3.5-4B-Q4_0.gguf https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/mtp-Qwen3.5-4B-Q4_0.gguf
+
+# 4. REM:
+git clone https://github.com/srioo10/rem.git ~/rem
+cd ~/rem
+agent/rem setup-phone     # only if you want it on your phone: makes your ntfy topic
 agent/rem                 # starts the model server and REM
-python -m pytest --ignore tests/test_duet.py      # the assistant and the guard, no model needed
-python tests/try_brain.py exam                    # the 60 questions, with the model
-python tests/learn.py tests/learn.json            # the learning test, with the model, about an hour
+```
+
+`~/.local/bin` has to be on your PATH. If REM says it needs llama-server, log out and in once. Two more
+programs are optional: `claude` (Claude Code), to start and watch agents, and `kaggle`, to watch Kaggle runs.
+
+The tests, from the same folder. Two of the guard's need Claude Code installed, because they check that it is protected:
+
+```
+python3 -m pytest --ignore tests/test_duet.py      # the assistant and the guard, no model needed
+python3 tests/try_brain.py exam                    # the 60 questions, with the model
+python3 tests/learn.py tests/learn.json            # the learning test, with the model, about an hour
 ```
