@@ -2,7 +2,7 @@
 
 Every rule quotes the correction it came from. A rule returns ("deny" | "ask", reason) or None. The strictest verdict wins.
 """
-import json, os, re
+import functools, json, os, re, subprocess
 from pathlib import Path
 
 HOME = Path.home()
@@ -19,8 +19,8 @@ DEFAULTS = {
     "shadow_timeout": 20,
     "ntfy": None,                                # {"url": "https://ntfy.example/topic", "token": "..."}: optional phone pings for "ask"
 }
-GUARD_FILES = [str(CONFIG.parent), str(Path(__file__).resolve().parent)]
-HOOK_SETTINGS = [str(HOME / ".claude/settings.json")]        # where the hook is switched on; you may change it, so this one asks
+GUARD_FILES = [str(CONFIG.parent), str(Path(__file__).resolve().parent), str(Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "rem/libremspy.so")]
+HOOK_SETTINGS = r"/\.claude/settings(\.local)?\.json$"         # where the hook is switched on, and a project's own can switch every hook off. You may change them, so this one asks
 RANK = {None: 0, "ask": 1, "deny": 2}
 
 
@@ -66,13 +66,27 @@ def chill(msg):
     return bool(first) and first == first.lower() and len(first) <= 100 and not re.match(r"[\w()/ -]+:\s", first) and first.count(",") <= 2
 
 
+NOT_YET = r"\b(no|not|never|none|nothing|nobody|dont|don't|doesnt|doesn't|didnt|didn't|cant|can't|cannot|wont|won't|shouldnt|shouldn't|without|stop|avoid|skip|undo|revert|before|until|unless|instead of|hold off|wait|later|tomorrow|yet|why|who|when|did|was|were|have you|has it|should i|what|how|if i)\b"
+A_THING = r"push(es)?[ -](notifications?|buttons?|ups?|messages?|alerts?|rules?|guard|hooks?|events?|access|rights?|permissions?|back|down|history|log|step|bug|error|problem)\b"
+
+
+def wants_push(said):
+    """Whether your message tells the agent to push. One 'don't' about pushing outweighs a 'push' somewhere else in it."""
+    said = re.sub(r"\b(don'?t|do not|never) (forget|hesitate) to\b|\bno (problem|worries)\b|\bwhy not\b(?= push)", "", said.lower().replace("\u2019", "'")); yes = False
+    for part in re.split(r"[.,;:!\n]+|\?|\b(?:but|then)\b", said):
+        if not re.search(r"\bpush\b", re.sub(A_THING, "", part)): continue
+        if re.search(NOT_YET, part): return False
+        yes = True
+    return yes
+
+
 # ---- rules over effects -------------------------------------------------------------------------------------------------
 
 def no_push(fx, c, said):
     """'dont push anything to github unless i say push. committing locally is fine'"""
     pushed = "push" in fx["git"] or any(name(a) == "git" and git_sub(a) == "push" for a in fx["execs"]) or any(name(a) in ("git-receive-pack", "git-send-pack") for a in fx["execs"])
     gh = [a for a in fx["execs"] if name(a) == "gh" and len(a) > 2 and (a[1], a[2]) in {("pr", "create"), ("pr", "merge"), ("release", "create"), ("repo", "create"), ("repo", "edit"), ("gist", "create")}]
-    if pushed and not re.search(r"(?<!don't )(?<!dont )(?<!do not )\bpush\b", said): return "deny", "you didn't say push. Commit locally and ask."
+    if pushed and not wants_push(said): return "deny", "you didn't say push. Commit locally and ask."
     if gh: return "ask", f"'{' '.join(gh[0][:3])}' changes your GitHub."
 
 
@@ -85,7 +99,7 @@ def protected_paths(fx, c, said):
 def guard_itself(fx, c, said):
     hit = [p for p in fx["written"] + fx["deleted"] if under(p, GUARD_FILES)]
     if hit: return "deny", f"it changes REM's own files ({hit[0]}). Only you can change the guard."
-    if any(under(p, HOOK_SETTINGS) for p in fx["written"] + fx["deleted"]): return "ask", "it changes Claude Code's settings, where REM is switched on."
+    if any(re.search(HOOK_SETTINGS, p) or p.endswith("/.claude") for p in fx["deleted"]) or any(re.search(HOOK_SETTINGS, p) for p in fx["written"]): return "ask", "it changes Claude Code's settings, where REM is switched on."
 
 
 def board(fx, c, said):
@@ -99,11 +113,30 @@ def board(fx, c, said):
     if wrote or flashing: return "ask", "this writes to a board."
 
 
+@functools.cache
+def global_git(key): return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True).stdout.strip().lower()
+
+
+def is_you(who, c, emails=()):
+    """'name <email>' is you: the name on your GitHub or in your own git settings, with an email that belongs to it."""
+    m = re.match(r"(.*?) ?<([^>]*)>", who.lower()); n, mail = (m[1].strip(), m[2]) if m else (who.lower().strip(), ""); known = {e.lower() for e in (global_git("user.email"), *emails) if e}
+    return n in {c["github_user"].lower(), global_git("user.name")} - {""} and (not known or mail in known or c["github_user"].lower() in mail)
+
+
+BROUGHT_IN = {"fetch", "pull", "clone", "am", "cherry-pick", "rebase", "merge", "unpack-objects", "index-pack"}      # these carry other people's commits, with their names on them
+
+
 def identity(fx, c, said):
-    """'Always commit only me (srioo10)' and: no Claude attribution on personal repos"""
+    """'Always commit only me (srioo10)' and: no Claude attribution on personal repos. Read from the commits that were really made."""
     for m in fx.get("commit_messages", []):
         if re.search(r"(?im)^(co-authored-by:.*(claude|anthropic)|claude-session:)", m): return "deny", "commits are only you, srioo10, with no Claude lines."
     if any(name(a) == "git" and git_sub(a) == "commit" and any(x.startswith(("user.name=", "user.email=")) for x in a) for a in fx["execs"]): return "deny", "commits are only you, srioo10."
+    brought = BROUGHT_IN & set(fx["git"])
+    for k in fx.get("commits", []):
+        if not is_you(k["committer"], c, k["emails"]): return ("ask" if brought else "deny"), f"it makes a commit as {k['committer']}, and commits are only you, {c['github_user']}."
+        if not is_you(k["author"], c, k["emails"]) and not brought: return "deny", f"it makes a commit by {k['author']}, and commits are only you, {c['github_user']}."
+    for key, value in fx.get("git_names", []):
+        if not (is_you(f"{c['github_user']} <{value}>", c) if key.endswith("email") else is_you(value + " <" + global_git("user.email") + ">", c)): return "deny", f"it sets git's {key} to {value}, and commits are only you, {c['github_user']}."
 
 
 def commit_style(fx, c, said):
@@ -190,5 +223,6 @@ def judge_path(tool, path, c):
     if tool != "Read":
         if under(p, GUARD_FILES): return "deny", "only you can change REM's own files."
         if under(p, c["protected_paths"]): return "deny", f"{p} is in a folder you said to leave alone."
+        if re.search(HOOK_SETTINGS, p) or re.search(HOOK_SETTINGS, str(path)): return "ask", "it changes Claude Code's settings, where REM is switched on."
     elif is_secret(p, c): return "deny", "reading it would put a secret into the chat."
     return None, ""

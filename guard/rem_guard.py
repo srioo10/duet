@@ -9,32 +9,16 @@
 
 Allowed actions print nothing, so Claude Code's own permission flow goes on as before. REM only adds blocks and questions.
 """
-import json, re, shlex, sys, time, urllib.request
+import json, sys, time, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import policy, shadow
+import plain, policy, shadow
 
 LOG = Path.home() / ".local/share/rem/decisions.jsonl"
-READ_ONLY = {"ls", "pwd", "echo", "printf", "head", "tail", "wc", "grep", "rg", "find", "stat", "file", "du", "df", "date", "whoami", "id", "uname",
-             "which", "type", "true", "sort", "uniq", "cut", "tr", "diff", "cmp", "nproc", "free", "uptime", "sensors", "basename", "dirname", "realpath", "cat", "less", "sed", "awk", "jq", "tree"}
-GIT_READ = {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame", "describe", "shortlog", "tag", "config"}
 
 
-def plainly_read_only(cmd, c):
-    """True only for simple pipelines of read-only programs, with no way to start anything else. Everything else is shadow-run."""
-    if re.search(r"[`$<>]|\b(eval|exec|source|xargs|parallel|sudo|env)\b|\|\s*(ba|z|da)?sh\b|-exec\b|-delete\b|-i\b|--in-place|\bw\b\s|system\(", cmd): return False
-    if any(s in cmd for s in c["secret_files"]) or any(p in cmd for p in c["private_paths"]): return False
-    try: parts = re.split(r"\|\||&&|[|;\n]", cmd)
-    except re.error: return False
-    for part in parts:
-        try: words = shlex.split(part)
-        except ValueError: return False
-        if not words: continue
-        if words[0] == "git":
-            if policy.git_sub(words) not in GIT_READ or (policy.git_sub(words) in ("branch", "tag", "remote", "config") and len(words) > 2 and not any(w in ("-l", "--list", "-v", "-a", "--get", "--show-current") for w in words)): return False
-        elif words[0] not in READ_ONLY or (words[0] == "sed" and not words[1:2] == ["-n"]) or (words[0] == "awk" and "system" in part): return False
-    return True
+def plainly_read_only(cmd, c, cwd=None): return plain.read_only(cmd, c, cwd)          # see plain.py. Everything else is shadow-run
 
 
 def ping(c, title, body):
@@ -65,12 +49,15 @@ def decide(event):
     c = policy.config(); tool, given = event.get("tool_name", ""), event.get("tool_input") or {}; fx = None
     if tool == "Bash":
         cmd = given.get("command", "")
-        if plainly_read_only(cmd, c): verdict = (None, "read-only")
+        if plainly_read_only(cmd, c, event.get("cwd")): verdict = (None, "read-only")
         else:
             try: fx = shadow.run(cmd, event.get("cwd"), timeout=c["shadow_timeout"], extra_layers=c["protected_paths"] + c["private_paths"]); verdict = policy.judge_effects(fx, c, policy.last_user_words(event.get("transcript_path")))
             except Exception as e: verdict = ("ask", f"REM couldn't shadow-run this ({type(e).__name__}), so it can't vouch for it.")
     elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Read"):
-        verdict = policy.judge_path(tool, given.get("file_path") or given.get("notebook_path") or "", c)
+        verdict = policy.judge_path(tool, Path(event.get("cwd") or ".") / Path(given.get("file_path") or given.get("notebook_path") or "").expanduser(), c)
+    elif tool == "Grep":
+        at = Path(event.get("cwd") or ".") / Path(given.get("path") or ".").expanduser(); verdict = policy.judge_path("Read", at, c)
+        if not verdict[0] and at.is_dir() and plain.holds_secret(at, c): verdict = ("ask", f"there's a secret or private file somewhere in {at}, and a search could print it.")
     else: verdict = (None, "not a file or shell action")
     return verdict, fx, c
 
@@ -108,7 +95,7 @@ def watch(every=60):
     c = policy.config(); sent = {}
     while True:
         temp, pct, plugged = laptop(); now = time.time()
-        for key, bad, text in (("hot", temp is not None and temp >= 85, f"CPU at {temp:.0f} C"), ("battery", pct is not None and pct < 30 and not plugged, f"battery at {pct}% and unplugged")):
+        for key, bad, text in (("hot", temp is not None and temp >= 85, f"CPU at {temp or 0:.0f} C"), ("battery", pct is not None and pct < 30 and not plugged, f"battery at {pct}% and unplugged")):
             if bad and now - sent.get(key, 0) > 1800: ping(c, "REM: laptop", text); sent[key] = now; print(time.strftime("%H:%M"), text, flush=True)
         time.sleep(every)
 
