@@ -243,3 +243,5 @@ python3 -m pytest --ignore tests/test_duet.py      # the assistant and the guard
 python3 tests/try_brain.py exam                    # the 60 questions, with the model
 python3 tests/learn.py tests/learn.json            # the learning test, with the model, about an hour
 ```
+
+[MIT licence](LICENSE).
