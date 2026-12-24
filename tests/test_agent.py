@@ -1,5 +1,5 @@
 """REM's terminal agent, with a fake phone: orders, questions and answers, the guard's line to REM, and the watches."""
-import json, sys, tempfile, threading, time
+import json, re, sys, tempfile, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -282,6 +282,32 @@ def test_sums_are_done_by_code(monkeypatch, what, want):
     import types; monkeypatch.setattr(tools, "time", types.SimpleNamespace(**{**vars(time), "localtime": lambda *a: time.struct_time((2026, 12, 22, 14, 0, 0, 1, 356, 0))}))
     assert want in tools.Turn(None, "x").use("calculate", {"what": what})
     assert "between two dates" in tools.Turn(None, "how long between the 2 trips").use("calculate", {"what": "14 Mar - 22 Dec"})
+
+
+@pytest.mark.parametrize("what", ["days between 14 Jan and 19 Jan", "between 19 Jan and 14 Jan", "from 14 Jan to 19 Jan", "14 Jan to 19 Jan", "days from 14 Jan until 19 Jan", "how many days between Jan 14 and Jan 19"])
+def test_days_between_two_dates_in_words(what): assert re.search(r"= 5 days$", tools.Turn(None, "how many days between my exams").use("calculate", {"what": what}))
+
+
+def test_days_between_never_means_from_today():
+    now = time.strftime("%-d %b"); assert "between two dates" in tools.Turn(None, "how many days between my exams").use("calculate", {"what": f"days between {now} and 14 Mar"})
+
+
+def test_it_answers_with_what_the_calculator_said(monkeypatch):
+    sum_ = [("calculate", {"what": "4.5 + 8.2"})]; sent = scripted(monkeypatch, sum_, "that's 19 GB", "12.7 GB"); d, p = make(); d.talk("how much is 4.5 + 8.2 gb", "phone"); assert p.sent == ["12.7 GB"] and "19 didn't come from" in str(sent)
+    scripted(monkeypatch, sum_, "about 13 GB"); d, p = make(); d.talk("how much is 4.5 + 8.2 gb", "phone"); assert p.sent == ["about 13 GB"]
+
+
+def test_the_calculator_answers_when_the_model_wont(monkeypatch):
+    scripted(monkeypatch, [("calculate", {"what": "4.5 + 8.2"})], "that's 19 GB", "19 GB, I said"); d, p = make(); d.talk("how much is 4.5 + 8.2 gb", "phone"); assert p.sent == ["4.5 + 8.2 = 12.7"]
+
+
+def test_both_dates_from_today_are_enough_for_the_days_between():
+    t = tools.Turn(None, "how many days between my exams"); assert "between two dates" in t.use("calculate", {"what": "14 Jan - today"}) and "5 days between 14 Jan and 19 Jan" in t.use("calculate", {"what": "19 Jan - today"})
+
+
+def test_a_guess_after_failed_sums_isnt_an_answer(monkeypatch):
+    bad = [("calculate", {"what": "exam minus exam"})]; sent = scripted(monkeypatch, bad, "13 days between them", "13 days, really"); d, p = make(); d.talk("how many days between my exams", "phone"); assert "13 didn't come from" in str(sent) and "couldn't find that out" in p.sent[-1]
+    scripted(monkeypatch, bad, "13 days between them", [("calculate", {"what": "14 Jan to 19 Jan"})], "5 days"); d, p = make(); d.talk("how many days between 14 Jan and 19 Jan", "phone"); assert p.sent == ["5 days"]
 
 
 def test_calculate_only_calculates():

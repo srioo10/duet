@@ -157,7 +157,8 @@ def value(n):
 def calculate(t, what):
     """Sums, comparisons and days between dates in plain code. '14 Mar - today' -> '82 days'."""
     what = re.sub(r"(?<![<>=!])=\s*[\d.]+\s*[a-z%]*\s*$", "", what, flags=re.I).strip()          # "4 + 5 = 9"
-    now = time.localtime(); today = date(*now[:3])
+    now = time.localtime(); today = date(*now[:3]); gap = False
+    if m := re.fullmatch(rf"(?:how many |the )?(?:number of )?(?:days )?(?:(?P<how>between|from)\s+)?(?P<a>(?:\d|today|{M}).*?)\s+(?:and|to|until|till)\s+(?P<b>(?:\d|today|{M}).*?)", what, re.I): what, gap = f"{m['b']} - {m['a']}", (m["how"] or "").lower() == "between"          # "days between 14 Jan and 19 Jan"
     if m := re.fullmatch(r"(now|\d{1,2}(?::\d{2})?\s*(?:[ap]m)?)\s*([+-])\s*(.+?)\s*(min(?:ute)?s?|h(?:(?:ou)?rs?)?)?\s*", what.strip(), re.I):          # a clock time: now + 8*9 min
         clock = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)?", m[1], re.I)
         if not clock or clock[2] or clock[3]:
@@ -173,10 +174,13 @@ def calculate(t, what):
     unit = {u for _, u in re.findall(r"(\d)\s*([mgt]b)\b", e)}; one = next(iter(unit), "") if len(unit) == 1 else "gb" if unit else ""
     e = re.sub(r"([\d.]+)\s*([mgt]b)\b", lambda m: m[1] if len(unit) == 1 else f"({m[1]}*{sizes[m[2]]})", e); e = re.sub(r"(?<=\d)\s*(%|days?)", "", e)
     show = lambda x: f"{x:.2f}".rstrip("0").rstrip(".") + (" days" if days else f" {one.upper()}" if one else "")
-    if len(days) == 2 and today in days and re.search(r"(?i)\bbetween\b", t.said) and not re.search(r"(?i)\b(?:today|now)\b", t.said): raise ValueError("they asked for the days between two dates, so take one of those from the other, not from today")
+    if len(days) == 2 and today in days and re.search(r"(?i)\bbetween\b", t.said) and not re.search(r"(?i)\b(?:today|now)\b", t.said):
+        t.dates = getattr(t, "dates", set()) | set(days) - {today}
+        if len(t.dates) == 2: a, b = sorted(t.dates); return f"{(b - a).days} days between {a.day} {a:%b} and {b.day} {b:%b}"          # by now it has shown both
+        raise ValueError("they asked for the days between two dates, so take one of those from the other, not from today")
     try:
         n = ast.parse(e.strip(), mode="eval").body
-        if not isinstance(n, ast.Compare): v = value(n); return f"{what} = {show(v)}" + (", counted from today" if today in days and len(days) > 1 else "" if days else fits_here(t, v * sizes.get(one, 1), one) or (f". If that is minutes from now, it ends at {at_clock(now.tm_hour * 60 + now.tm_min + v)}" if not one and v > 0 and re.search(ENDS, t.said) and re.search(r"(?i)\b(?:now|start\w*|rn|kick\w*)\b", t.said) else ""))
+        if not isinstance(n, ast.Compare): v = value(n); v = abs(v) if gap else v; return f"{what} = {show(v)}" + (", counted from today" if today in days and len(days) > 1 else "" if days else fits_here(t, v * sizes.get(one, 1), one) or (f". If that is minutes from now, it ends at {at_clock(now.tm_hour * 60 + now.tm_min + v)}" if not one and v > 0 and re.search(ENDS, t.said) and re.search(r"(?i)\b(?:now|start\w*|rn|kick\w*)\b", t.said) else ""))
         a, b = value(n.left), value(n.comparators[0]); return f"{'yes' if MATHS[type(n.ops[0])](a, b) else 'no'}: {what} is {'true' if MATHS[type(n.ops[0])](a, b) else 'false'}, the difference is {show(abs(a - b))}"
     except (SyntaxError, ValueError, KeyError, ZeroDivisionError, OverflowError): raise ValueError(f"I can't work out {what!r}. Write it like 4 + 12.5, 90 < 105 or 14 Mar - today") from None
 

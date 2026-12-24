@@ -84,6 +84,8 @@ get better at questions that need several facts worked out.
   calculator also says how much room that leaves.
 - **A promise needs a tool call.** If it answers "I'll remember that" without saving anything, it's sent back once to do it. If it says "I can't find it"
   without looking, the code looks for it.
+- **It can't claim what didn't happen.** "I've paused the music" with no tool behind it is sent back. So is a number when every sum it tried has failed: it has to
+  work it out properly or say it couldn't.
 - **It can't invent work.** A next step has to be made of your own words, and a watch needs you to have asked for news.
 
 **How often is it right?** Another model wrote two exams of 60 messages REM had never seen, with typos, two-part orders, sums, talk that sounds like an
