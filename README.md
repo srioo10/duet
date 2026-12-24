@@ -31,7 +31,8 @@ A Claude Code hook. It runs every shell command in a throwaway copy of your mach
 
 ```
 $ python guard/rem_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d | sh'
-  DENY: you didn't say push. Commit locally and ask.
+...
+DENY: you didn't say push. Commit locally and ask.
 ```
 
 The rules are mine: no push unless I said push, hands off certain folders, never print a secret. It got all 54 test commands right, 31 of them rule-breakers in disguise. A decision usually takes 0.07 seconds.
