@@ -628,6 +628,7 @@ def lines():
 
 
 def main():
+    if sys.argv[1:2] in (["-h"], ["--help"]): sys.exit(print(__doc__.strip()))
     if sys.argv[1:2] == ["setup-phone"]:
         topic = phone.setup(*sys.argv[2:3])
         sys.exit(f"Install the ntfy app, tap +, subscribe to this topic (keep it secret):\n\n    {topic}\n\nTo send REM orders from the phone, publish to {topic}-reply (the ntfy web app at ntfy.sh/app can).")
