@@ -23,7 +23,7 @@ Watching kaggle srioocode/zoo2. I'll text you when there's news, then: start an 
 
 It finds things in your files, runs commands, controls music and brightness, sets reminders, and watches long jobs. Before it changes anything, it tries the command in a throwaway copy and asks you.
 
-**Correct it once and it learns.** Say `/wrong cave mode means pause the music and brightness 20`, and it practises that while the laptop is idle. On messages it had never seen, 21 corrections took it from 11 right to 38, out of 52.
+**Correct it once and it learns.** Say `/wrong cave mode means pause the music and brightness 20`, and it practises that while the laptop is idle. On messages it had never seen, 21 corrections took it from 9 right to 34, out of 52. I read every answer myself for that, the script had counted 38.
 
 ## The guard
 
