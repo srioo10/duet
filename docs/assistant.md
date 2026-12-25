@@ -49,7 +49,7 @@ Cave mode is on. Music paused, brightness at 20%.
 
 `/wrong` alone works too: REM asks what it should have done. It works from the phone as well, and all of it stays in a file on the laptop.
 
-On messages it had never seen, 21 corrections took it from **11 to 38 right out of 52**. On 36 that only look alike it stayed at 34, so what it learned rarely got in the way.
+On messages it had never seen, 21 corrections took it from **9 to 34 right out of 52** (the script alone counted 11 to 38). On 36 that only look alike it stayed at 34, so what it learned rarely got in the way.
 Read strictly by hand, it's 9 to 34. The test and its pass mark were [written down first](learning.md), and it ran once. It learns your words, nicknames and habits this way. It does not
 get better at questions that need several facts worked out.
 
