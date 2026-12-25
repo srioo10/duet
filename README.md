@@ -27,7 +27,7 @@ It finds things in your files, runs commands, controls music and brightness, set
 
 ## The guard
 
-A Claude Code hook. It runs every shell command in a throwaway copy of your machine first, looks at what happened, and only then lets it through. So a hidden `git push` still counts as one:
+A hook for coding agents: Claude Code, Codex, Gemini CLI, Antigravity, opencode, Cursor and Copilot. It runs every shell command in a throwaway copy of your machine first, looks at what happened, and only then lets it through. So a hidden `git push` still counts as one:
 
 ```
 $ python guard/rem_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d | sh'
@@ -41,7 +41,7 @@ The rules are mine: no push unless I said push, hands off certain folders, never
 
 You need Linux and about 4 GB of disk. The assistant needs llama.cpp and a 3 GB model: [copy the steps from here](docs/install.md), then start it with `agent/rem`.
 
-The guard needs only bubblewrap and gcc: [how to switch it on](docs/guard.md).
+The guard needs only bubblewrap and gcc: [how to switch it on for your agent](docs/guard.md#switch-it-on).
 
 ## Limits
 

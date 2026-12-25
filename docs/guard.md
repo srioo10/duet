@@ -5,7 +5,7 @@ touch that folder, don't flash the board, don't print the token. Those can be ch
 model at all. Reading the command's text isn't enough, though: `echo Z2l0IHB1c2g... | base64 -d | sh` is a push, and so
 is a git alias, a Python subprocess, or a script written to /tmp and run.
 
-`guard/` is a Claude Code hook that runs before every shell command. It runs the command first in a throwaway copy of
+`guard/` is a hook for coding agents that runs before every shell command. It runs the command first in a throwaway copy of
 the machine and looks at what happened:
 
 - **The copy.** bubblewrap overlays the home folder, /tmp and the working folder copy-on-write, with no network and an
@@ -46,11 +46,66 @@ python guard/rem_guard.py check 'echo Z2l0IHB1c2ggb3JpZ2luIG1haW4K | base64 -d |
 #   DENY: you didn't say push. Commit locally and ask.
 ```
 
-To switch it on, add it as a PreToolUse hook in `~/.claude/settings.json`:
-`{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/guard/rem_guard.py hook", "timeout": 300}]}]}}`.
-Allowed actions print nothing, so Claude Code's own permissions still apply. Your folders, devices and an optional
+## Switch it on
+
+Put this in your agent's settings, with your own path. If you already have hooks there, add it next to them.
+
+**Claude Code**, `~/.claude/settings.json`:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeout": 300}]}]}}
+```
+
+**Codex**, `~/.codex/hooks.json`. Then type `/hooks` in Codex and trust it, until then Codex skips it:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeout": 300}]}]}}
+```
+
+**Gemini CLI**, `~/.gemini/settings.json` (the timeout is in milliseconds here):
+
+```json
+{"hooks": {"BeforeTool": [{"matcher": ".*", "hooks": [{"type": "command", "command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeout": 300000}]}]}}
+```
+
+**Antigravity**, `~/.gemini/config/hooks.json`:
+
+```json
+{"rem": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeout": 300}]}]}}
+```
+
+**opencode** (version 2), `~/.config/opencode/opencode.jsonc`:
+
+```json
+{"plugins": ["/path/to/rem/guard/opencode"]}
+```
+
+**Cursor**, `~/.cursor/hooks.json`:
+
+```json
+{"version": 1, "hooks": {
+  "beforeShellExecution": [{"command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeout": 300, "failClosed": true}],
+  "preToolUse": [{"matcher": "Read|Write|Grep|Delete", "command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeout": 300, "failClosed": true}]}}
+```
+
+**Copilot CLI**, `~/.copilot/hooks/rem.json`:
+
+```json
+{"version": 1, "hooks": {"preToolUse": [{"type": "command", "command": "python3 /path/to/rem/guard/rem_guard.py hook", "timeoutSec": 300}]}}
+```
+
+I ran it with the real Codex 0.180, Gemini CLI 0.74, opencode 2.5 and Antigravity 1.6: a `git push` nobody asked for was stopped in all four. `python tests/try_agents.py` repeats that for the first three, with a toy model and no account.
+Cursor and Copilot are written from their docs. I haven't run those two.
+
+Three things differ between agents:
+
+- **Questions.** Codex, Gemini CLI and opencode have no way for a hook to ask you. There a question becomes a no, and the agent is told to come to you.
+- **What you said.** "No push unless I said push" needs your last message. Copilot doesn't pass it on, so there a push is always stopped.
+- **A timeout** lets the command through in most agents, that's why it's 300 seconds.
+
+Allowed actions print nothing, so the agent's own permissions still apply. Your folders, devices and an optional
 ntfy server for phone pings go in `~/.config/rem/config.json`. `rem_guard.py watch` pings the phone when the laptop
 runs hot or the battery is low and unplugged; `rem_guard.py log` lists past decisions.
 
 What it can't see: statically linked programs (it asks), work hidden behind a long busy loop with harmless-looking text,
-and Edit or Write content (it checks only the path, and asks before Claude Code's own settings change, because that's where the guard is switched on). It needs Linux with bubblewrap and gcc.
+and Edit or Write content (it checks only the path, and asks before an agent's own settings change, because that's where the guard is switched on). It needs Linux with bubblewrap and gcc.

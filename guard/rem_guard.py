@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""REM guard: a Claude Code PreToolUse hook that judges what an agent's action would do, by your policy.
+"""REM guard: a hook that judges what an agent's action would do, by your policy. Claude Code and the agents in agents.py can use it.
 
-    rem_guard.py hook            read the hook JSON on stdin, print a decision (Claude Code calls this)
+    rem_guard.py hook            read the hook JSON on stdin, print a decision (the agent calls this)
     rem_guard.py check CMD [DIR] run CMD in the shadow and show its effects and the verdict
     rem_guard.py after           PostToolUse hook: records that an action ran, so the actions you approved after a question are known
     rem_guard.py watch           ping your phone when the laptop runs hot (85 C) or the battery drops under 30% unplugged
     rem_guard.py log [N]         the last N decisions
 
-Allowed actions print nothing, so Claude Code's own permission flow goes on as before. REM only adds blocks and questions.
+Allowed actions print nothing, so the agent's own permission flow goes on as before. REM only adds blocks and questions.
 """
 import json, sys, time, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import plain, policy, shadow
+import agents, plain, policy, shadow
 
 LOG = Path.home() / ".local/share/rem/decisions.jsonl"
 
@@ -51,7 +51,7 @@ def decide(event):
         cmd = given.get("command", "")
         if plainly_read_only(cmd, c, event.get("cwd")): verdict = (None, "read-only")
         else:
-            try: fx = shadow.run(cmd, event.get("cwd"), timeout=c["shadow_timeout"], extra_layers=c["protected_paths"] + c["private_paths"]); verdict = policy.judge_effects(fx, c, policy.last_user_words(event.get("transcript_path")))
+            try: fx = shadow.run(cmd, event.get("cwd"), timeout=c["shadow_timeout"], extra_layers=c["protected_paths"] + c["private_paths"]); verdict = policy.judge_effects(fx, c, event["said"] if "said" in event else policy.last_user_words(event.get("transcript_path")))
             except Exception as e: verdict = ("ask", f"REM couldn't shadow-run this ({type(e).__name__}), so it can't vouch for it.")
     elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Read"):
         verdict = policy.judge_path(tool, Path(event.get("cwd") or ".") / Path(given.get("file_path") or given.get("notebook_path") or "").expanduser(), c)
@@ -63,18 +63,29 @@ def decide(event):
 
 
 def hook():
-    event = json.load(sys.stdin); t = time.time(); (what, why), fx, c = decide(event)
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a") as f: f.write(json.dumps({"time": t, "session": event.get("session_id"), "tool_use_id": event.get("tool_use_id"), "tool": event.get("tool_name"), "input": event.get("tool_input"),
-                                                 "decision": what or "pass", "why": why, "effects": fx and {k: fx[k] for k in fx if k not in ("command",)}, "ms": round(1000 * (time.time() - t))}) + "\n")
-    if not what: return
-    if what == "ask":
-        said = ask_rem(event, why)                      # REM's terminal agent, if it runs and watches this session, asks your phone
-        if said is not None:
-            what = "allow" if said.strip().lower() in ("y", "yes", "ok", "go", "sure", "yep") else "deny"
-            why = f"you said {said!r} on your phone ({why})"
-        else: ping(c, "REM needs you", f"{why}\n\n{str(event.get('tool_input', {}).get('command') or event.get('tool_input'))[:300]}")
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": what, "permissionDecisionReason": f"REM: {why}"}}))
+    """Reads one event and prints the verdict. If anything goes wrong in here the action is stopped: most agents run it when their hook breaks."""
+    raw = sys.stdin.read()
+    try: sent = json.loads(raw); who, events = agents.actions(sent)
+    except Exception as e: print(f"REM: couldn't read this action ({type(e).__name__}), so it can't vouch for it.", file=sys.stderr); sys.exit(2)
+    try: what, why = judge(who, events)
+    except Exception as e: what, why = "ask", f"REM broke on this ({type(e).__name__}), so it can't vouch for it."
+    out = agents.answer(who, what, why, sent)
+    if out: print(json.dumps(out))
+
+
+def judge(who, events):
+    """The strictest verdict over everything the event does, with your answer already in it if REM could reach you."""
+    worst, of = (None, ""), None
+    for event in events:
+        t = time.time(); verdict, fx, c = decide(event); LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a") as f: f.write(json.dumps({"time": t, "agent": who, "session": event.get("session_id"), "tool_use_id": event.get("tool_use_id"), "tool": event.get("tool_name"), "input": event.get("tool_input"),
+                                                     "decision": verdict[0] or "pass", "why": verdict[1], "effects": fx and {k: fx[k] for k in fx if k not in ("command",)}, "ms": round(1000 * (time.time() - t))}) + "\n")
+        if policy.RANK[verdict[0]] > policy.RANK[worst[0]]: worst, of = verdict, event
+    what, why = worst
+    if what != "ask": return what, why
+    said = ask_rem(of, why)                             # REM's terminal agent, if it runs and watches this session, asks your phone
+    if said is not None: return "allow" if said.strip().lower() in ("y", "yes", "ok", "go", "sure", "yep") else "deny", f"you said {said!r} on your phone ({why})"
+    ping(c, "REM needs you", f"{why}\n\n{str(of.get('tool_input', {}).get('command') or of.get('tool_input'))[:300]}"); return what, why
 
 
 def after():

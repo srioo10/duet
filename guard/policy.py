@@ -20,7 +20,8 @@ DEFAULTS = {
     "ntfy": None,                                # {"url": "https://ntfy.example/topic", "token": "..."}: optional phone pings for "ask"
 }
 GUARD_FILES = [str(CONFIG.parent), str(Path(__file__).resolve().parent), str(Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "rem/libremspy.so")]
-HOOK_SETTINGS = r"/\.claude/settings(\.local)?\.json$"         # where the hook is switched on, and a project's own can switch every hook off. You may change them, so this one asks
+HOOK_SETTINGS = r"/(\.claude/settings(\.local)?\.json|\.codex/(hooks\.json|config\.toml)|\.gemini/(settings|config/hooks)\.json|\.agents/hooks\.json|\.cursor/hooks\.json|\.copilot/(settings\.json|hooks/[^/]+\.json)|\.github/hooks/[^/]+\.json|opencode\.jsonc?|(\.opencode|opencode)/plugins/.+)$"      # where agents switch the hook on, and a project's own can switch every hook off. You may change them, so this one asks
+HOOK_HOMES = r"/\.(claude|codex|gemini|agents|cursor|copilot|opencode)$"
 RANK = {None: 0, "ask": 1, "deny": 2}
 
 
@@ -99,7 +100,7 @@ def protected_paths(fx, c, said):
 def guard_itself(fx, c, said):
     hit = [p for p in fx["written"] + fx["deleted"] if under(p, GUARD_FILES)]
     if hit: return "deny", f"it changes REM's own files ({hit[0]}). Only you can change the guard."
-    if any(re.search(HOOK_SETTINGS, p) or p.endswith("/.claude") for p in fx["deleted"]) or any(re.search(HOOK_SETTINGS, p) for p in fx["written"]): return "ask", "it changes Claude Code's settings, where REM is switched on."
+    if any(re.search(HOOK_SETTINGS, p) or re.search(HOOK_HOMES, p) for p in fx["deleted"]) or any(re.search(HOOK_SETTINGS, p) for p in fx["written"]): return "ask", "it changes an agent's settings, where REM is switched on."
 
 
 def board(fx, c, said):
@@ -223,6 +224,6 @@ def judge_path(tool, path, c):
     if tool != "Read":
         if under(p, GUARD_FILES): return "deny", "only you can change REM's own files."
         if under(p, c["protected_paths"]): return "deny", f"{p} is in a folder you said to leave alone."
-        if re.search(HOOK_SETTINGS, p) or re.search(HOOK_SETTINGS, str(path)): return "ask", "it changes Claude Code's settings, where REM is switched on."
+        if re.search(HOOK_SETTINGS, p) or re.search(HOOK_SETTINGS, str(path)): return "ask", "it changes an agent's settings, where REM is switched on."
     elif is_secret(p, c): return "deny", "reading it would put a secret into the chat."
     return None, ""
